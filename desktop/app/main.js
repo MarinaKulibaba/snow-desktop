@@ -44,6 +44,8 @@ function createOverlay() {
     send('cmd', 'sound', state.sound);
     send('cmd', 'auto-tractor', state.autoTractor);
     send('cmd', 'houses', state.village);
+    send('cmd', 'auto-events', state.autoEvents !== false);
+    send('cmd', 'fights', state.fights !== false);
   });
 }
 
@@ -90,9 +92,13 @@ function buildMenu() {
     { label: 'Струсити сніг з вікон', click: () => send('cmd', 'shake') },
     { label: 'Повісити гірлянди', click: () => { setMode('play'); send('cmd', 'garland'); } },
     { label: 'Показати / сховати ялинку', click: () => send('cmd', 'tree') },
+    { label: 'Пустити потяг', click: () => send('cmd', 'train') },
+    { label: 'Покликати лісоруба', click: () => send('cmd', 'lumber') },
     { type: 'separator' },
     { label: 'Снігопад', submenu: [snowItem('Без снігу', 0), snowItem('Легкий', 1), snowItem('Помірний', 2), snowItem('Хуртовина', 3)] },
     { label: 'Трактор прибирає сам', type: 'checkbox', checked: state.autoTractor, click: (i) => { state.autoTractor = i.checked; send('cmd', 'auto-tractor', i.checked); } },
+    { label: 'Потяг і лісоруб приходять самі', type: 'checkbox', checked: state.autoEvents !== false, click: (i) => { state.autoEvents = i.checked; send('cmd', 'auto-events', i.checked); saveSettings(); } },
+    { label: 'Сніговики граються в сніжки', type: 'checkbox', checked: state.fights !== false, click: (i) => { state.fights = i.checked; send('cmd', 'fights', i.checked); saveSettings(); } },
     { label: 'Шпалери «Чарівне містечко»', type: 'checkbox', checked: state.village, click: (i) => toggleVillage(i.checked) },
     { label: 'Сніг на папках', type: 'checkbox', checked: state.icons, click: (i) => { state.icons = i.checked; if (!i.checked) icons = []; } },
     { label: 'Звук', type: 'checkbox', checked: state.sound, click: (i) => { state.sound = i.checked; send('cmd', 'sound', i.checked); saveSettings(); } },

@@ -36,6 +36,7 @@ export class Game {
   onSelect: (id: string | null) => void = () => {};
   onChange: () => void = () => {};
 
+  wob = new Map<string, number>(); // snowmen shaking after throwing or being hit
   tree = new Tree();
   constructor(public w: World) {}
 
@@ -391,6 +392,8 @@ export class Game {
       if (!sp.ready) continue;
       ctx.save();
       ctx.translate(m.x, m.y);
+      const wb = this.wob.get(m.id);
+      if (wb) ctx.rotate(Math.sin(wb * 40) * wb * 0.25);
       if (dragging) {
         ctx.rotate((this.drag!.tilt * Math.PI) / 180);
         ctx.shadowColor = 'rgba(10,16,50,.35)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 16;

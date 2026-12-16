@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { App, world, game, garlands } from './App';
+import { App, world, game, garlands, events } from './App';
 import { createDemoHost } from './demo';
 import './style.css';
 
@@ -8,7 +8,7 @@ const demo = !window.snowAPI;
 if (demo) document.documentElement.classList.add('is-demo');
 const host = window.snowAPI ?? createDemoHost();
 createRoot(document.getElementById('root')!).render(<App host={host} demo={demo} />);
-if (demo) Object.assign(window, { __w: world, __g: game, __gl: garlands });
+if (demo) Object.assign(window, { __w: world, __g: game, __gl: garlands, __e: events });
 
 // demo: let it look like it has been snowing for a while
 if (demo) setTimeout(() => {

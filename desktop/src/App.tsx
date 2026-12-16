@@ -9,11 +9,13 @@ import { ORNAMENTS, TOPPERS, OrnamentSvg, TopperSvg } from '../../src/scene/tree
 import { sfx } from '../../src/audio/ambient';
 import { Panel } from './Panel';
 import { Houses, Garlands, GARLAND_COLORS } from './scenery';
+import { Events } from './events';
 
 export const world = new World();
 export const game = new Game(world);
 export const houses = new Houses();
 export const garlands = new Garlands();
+export const events = new Events(world, game);
 
 // The little ⊗ that appears over a garland or an ornament under the cursor: click it to remove that one.
 type Badge = { kind: 'garland' | 'orn'; i: number; ax: number; ay: number; bx: number; by: number };
@@ -104,6 +106,10 @@ export function App({ host, demo }: { host: Host; demo?: boolean }) {
       if (c === 'auto-tractor') { game.autoTractor = !!a; setAuto(!!a); }
       if (c === 'sling') { setMode('play'); setSling(true); setTool('sling'); }
       if (c === 'houses') { houses.enabled = !!a; }
+      if (c === 'train') events.startTrain();
+      if (c === 'lumber') events.startLumber();
+      if (c === 'auto-events') { events.auto = !!a; tick((n) => n + 1); }
+      if (c === 'fights') { events.fights = !!a; tick((n) => n + 1); }
       if (c === 'garland') { setMode('play'); setTool('garland'); setSling(false); }
       if (c === 'tree') { game.tree.on = !game.tree.on; if (game.tree.on) { game.tree.key = null; game.tree.y = -game.tree.h; } game.tree.save(); tick((n) => n + 1); }
     });
@@ -156,6 +162,7 @@ export function App({ host, demo }: { host: Host; demo?: boolean }) {
       last = now;
       world.step(dt, now / 1000);
       game.step(dt);
+      events.step(dt);
       acc += dt;
       if (acc > 1 / 30) { acc = 0; world.relax(); }
       ctx.clearRect(0, 0, innerWidth, innerHeight);
@@ -164,6 +171,7 @@ export function App({ host, demo }: { host: Host; demo?: boolean }) {
       houses.draw(bctx, now, W, H);
       garlands.draw(bctx, now, W, H);
       game.tree.draw(bctx, now, world);
+      events.drawBack(bctx, now, W, H);
       bctx.globalCompositeOperation = 'destination-out';
       bctx.fillStyle = '#000';
       for (const r of info.windows) { bctx.beginPath(); bctx.roundRect(r.x, r.y, r.w, r.h, 10); bctx.fill(); }
@@ -175,6 +183,7 @@ export function App({ host, demo }: { host: Host; demo?: boolean }) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       world.drawPiles(ctx);
       game.draw(ctx, now);
+      events.drawFront(ctx, now);
       world.drawSnow(ctx);
       drawBadge(ctx);
     };
@@ -221,7 +230,11 @@ export function App({ host, demo }: { host: Host; demo?: boolean }) {
       <div style={{ position: 'fixed', right: 18, bottom: Math.max(14, innerHeight - floor + 14), zIndex: 1002 }}>
         <Panel
           treeOn={game.tree.on} treeOpen={sel === '__tree'} tractorOn={!!game.tractor} sling={mode === 'play' && sling} garland={mode === 'play' && tool === 'garland'}
-          sound={sound} level={level} autoTractor={auto}
+          sound={sound} level={level} autoTractor={auto} autoEvents={events.auto} fights={events.fights}
+          onAutoEvents={(b) => { events.auto = b; tick((n) => n + 1); }}
+          onFights={(b) => { events.fights = b; tick((n) => n + 1); }}
+          onTrain={() => events.startTrain()}
+          onLumber={() => events.startLumber()}
           onTree={() => {
             const t = game.tree;
             if (!t.on) { t.on = true; t.key = null; t.y = -t.h; t.vy = 0; t.save(); sfx('on'); setSel(null); }

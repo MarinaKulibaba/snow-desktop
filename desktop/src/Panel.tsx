@@ -21,9 +21,9 @@ function Svg({ d }: { d: JSX.Element }) {
 
 export type PanelProps = {
   treeOn: boolean; treeOpen: boolean; tractorOn: boolean; sling: boolean; garland: boolean; sound: boolean;
-  level: number; autoTractor: boolean;
+  level: number; autoTractor: boolean; autoEvents: boolean; fights: boolean;
   onTree(): void; onGarland(): void; onTractor(): void; onSling(): void; onShake(): void; onSound(): void;
-  onLevel(n: number): void; onAutoTractor(b: boolean): void; onReset(what: 'snow' | 'men' | 'all'): void;
+  onLevel(n: number): void; onAutoTractor(b: boolean): void; onAutoEvents(b: boolean): void; onFights(b: boolean): void; onTrain(): void; onLumber(): void; onReset(what: 'snow' | 'men' | 'all'): void;
 };
 
 export function Panel(p: PanelProps) {
@@ -39,6 +39,12 @@ export function Panel(p: PanelProps) {
             ))}
           </div>
           <label className="tgl"><input type="checkbox" checked={p.autoTractor} onChange={(e) => p.onAutoTractor(e.target.checked)} /> Трактор приїжджає сам, коли вікно завалило</label>
+          <label className="tgl"><input type="checkbox" checked={p.autoEvents} onChange={(e) => p.onAutoEvents(e.target.checked)} /> Потяг і лісоруб часом приходять самі</label>
+          <label className="tgl"><input type="checkbox" checked={p.fights} onChange={(e) => p.onFights(e.target.checked)} /> Сніговики граються в сніжки</label>
+          <div className="pop__actions">
+            <button onClick={p.onTrain}>Пустити потяг</button>
+            <button onClick={p.onLumber}>Покликати лісоруба</button>
+          </div>
         </div>
       )}
       {open === 'reset' && (

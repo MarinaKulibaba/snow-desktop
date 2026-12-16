@@ -95,13 +95,35 @@ export function setSound(on: boolean, vol = volume) {
   scheduleBells();
 }
 
-export function sfx(kind: 'click' | 'on' | 'off' | 'pop' | 'crunch') {
+export function sfx(kind: 'click' | 'on' | 'off' | 'pop' | 'crunch' | 'chop' | 'thud' | 'whistle' | 'splat') {
   if (!enabled || !ctx) return;
   if (kind === 'click') bell(1760, 0, 0.03);
   if (kind === 'on') { bell(1175, 0, 0.05); bell(1568, 0.12, 0.05); }
   if (kind === 'off') bell(659, 0, 0.04);
   if (kind === 'pop') bell(2093, 0, 0.035);
   if (kind === 'crunch') crunch();
+  if (kind === 'splat') crunch(0.07, 1200);
+  if (kind === 'chop') { thump(180, 0.09, 0.08); crunch(0.05, 2600); }
+  if (kind === 'thud') { thump(70, 0.35, 0.16); crunch(0.1, 900); }
+  if (kind === 'whistle') whistle();
+}
+
+function thump(freq: number, len: number, vol: number) {
+  if (!ctx || !master) return;
+  const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq * 0.5, t + len);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.05);
+}
+
+// A distant steam whistle: two soft detuned tones that swell and fade.
+function whistle() {
+  if (!ctx || !master) return;
+  const t = ctx.currentTime, g = ctx.createGain(), f = ctx.createBiquadFilter();
+  f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 1.2;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 0.15); g.gain.setValueAtTime(0.05, t + 0.7); g.gain.linearRampToValueAtTime(0, t + 1.1);
+  for (const fr of [587, 740, 880]) { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = fr; o.connect(f); o.start(t); o.stop(t + 1.2); }
+  f.connect(g).connect(master);
 }
 
 // Tractor engine: a low pulsing hum, only while sound is on and the tractor drives.
@@ -126,13 +148,13 @@ export function engine(on: boolean, level: number) {
   if (eng) eng.g.gain.linearRampToValueAtTime(want ? 0.06 * level : 0, ctx.currentTime + 0.8);
 }
 
-function crunch() {
+function crunch(vol = 0.12, band = 1800) {
   if (!ctx || !master) return;
   const len = ctx.sampleRate * 0.18;
   const b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
   const s = ctx.createBufferSource(); s.buffer = b;
-  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 0.8;
-  const g = ctx.createGain(); g.gain.value = 0.12;
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = band; f.Q.value = 0.8;
+  const g = ctx.createGain(); g.gain.value = vol;
   s.connect(f).connect(g).connect(master); s.start();
 }
