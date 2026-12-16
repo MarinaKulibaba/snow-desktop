@@ -13,11 +13,11 @@ const PW = 3520, PH = 1980; // village plate size, same cover mapping as the hou
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 type Puff = { x: number; y: number; r: number; vx: number; vy: number; t: number };
-type Chip = { x: number; y: number; vx: number; vy: number; t: number; rot: number };
+type Chip = { x: number; y: number; vx: number; vy: number; t: number; rot: number; star?: boolean };
 type Ball = { x: number; y: number; vx: number; vy: number; t: number; from: string; to: string };
 
 type Lumber = {
-  phase: 'grow' | 'walk' | 'chop' | 'fall' | 'rest' | 'drag';
+  phase: 'grow' | 'walk' | 'chop' | 'fall' | 'rest' | 'cheer' | 'drag';
   t: number; treeX: number; x: number; dir: 1 | -1; fd: 1 | -1; ang: number; angV: number; hits: number; swing: number; h: number;
 };
 
@@ -125,7 +125,11 @@ export class Events {
         for (let n = 0; n < 22; n++) this.w.chunk(L.treeX + L.dir * rnd(10, 80) * k, y - 4, rnd(-120, 120), -rnd(60, 200), 2.5);
       }
     } else if (L.phase === 'rest') {
-      if (L.t > 0.7) { L.phase = 'drag'; L.t = 0; L.dir = (L.dir * -1) as 1 | -1; }
+      if (L.t > 0.5) { L.phase = 'cheer'; L.t = 0; sfx('on'); }
+    } else if (L.phase === 'cheer') {
+      // happy hops with arms up, a few sparkles
+      if (Math.random() < dt * 14) this.chips.push({ x: L.x + rnd(-20, 20) * k, y: this.ground(L.x) - rnd(50, 80) * k, vx: rnd(-60, 60), vy: -rnd(120, 220), t: 0, rot: 0, star: true });
+      if (L.t > 1.6) { L.phase = 'drag'; L.t = 0; L.dir = (L.dir * -1) as 1 | -1; }
     } else if (L.phase === 'drag') {
       L.x += L.dir * 60 * k * dt;
       const want = L.x - L.dir * 12 * k;
@@ -208,12 +212,15 @@ export class Events {
       if (L.phase !== 'grow') {
         const walking = L.phase === 'walk' || L.phase === 'drag';
         const swing = L.phase === 'chop' ? L.swing : -1;
-        jack(ctx, L.x, this.ground(L.x), k, L.dir, walking ? now / 1000 : 0, swing, L.phase === 'drag');
+        const hop = L.phase === 'cheer' ? Math.abs(Math.sin(L.t * 7)) * 16 * k : 0;
+        yeti(ctx, L.x, this.ground(L.x) - hop, k, L.dir, walking ? now / 1000 : 0, swing, L.phase === 'drag', L.phase === 'cheer');
       }
     }
     for (const c of this.chips) {
       ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.rot); ctx.globalAlpha = Math.max(0, 1 - c.t / 1.2);
-      ctx.fillStyle = '#d9a35e'; ctx.fillRect(-3, -1.5, 6, 3); ctx.restore();
+      if (c.star) { ctx.fillStyle = '#ffe27a'; ctx.beginPath(); for (let q = 0; q < 8; q++) { const r = q % 2 ? 2 : 6, a = q * Math.PI / 4; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.fill(); }
+      else { ctx.fillStyle = '#d9a35e'; ctx.fillRect(-3, -1.5, 6, 3); }
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
     for (const s of this.balls) {
@@ -352,39 +359,56 @@ function fir(ctx: CanvasRenderingContext2D, h: number, hits: number) {
   ctx.beginPath(); ctx.arc(0, -h * 0.97, h * 0.07, 0, 6.283); ctx.fill();
 }
 
-// ---------- the lumberjack (drawn with shapes: beanie, beard, red checked jacket, axe) ----------
-function jack(ctx: CanvasRenderingContext2D, x: number, y: number, k: number, dir: 1 | -1, walkT: number, swing: number, dragging: boolean) {
+// ---------- the little yeti: round, white and fluffy, with a small axe ----------
+const FLUFF: [number, number, number][] = [
+  [0, -30, 17], [-12, -22, 11], [12, -22, 11], [-14, -36, 10], [14, -36, 10], [0, -46, 13], [-9, -52, 8], [9, -52, 8], [0, -14, 12], [-10, -12, 8], [10, -12, 8],
+];
+function yeti(ctx: CanvasRenderingContext2D, x: number, y: number, k: number, dir: 1 | -1, walkT: number, swing: number, dragging: boolean, cheer: boolean) {
   ctx.save(); ctx.translate(x, y); ctx.scale(dir * k, k);
   const step = walkT ? Math.sin(walkT * 9) : 0;
-  const bob = walkT ? Math.abs(step) * 1.5 : 0;
-  ctx.translate(0, -bob);
-  // legs
-  ctx.strokeStyle = '#2d3f6e'; ctx.lineWidth = 6; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(-3, -20); ctx.lineTo(-3 + step * 6, -4); ctx.moveTo(3, -20); ctx.lineTo(3 - step * 6, -4); ctx.stroke();
-  ctx.fillStyle = '#3b2618';
-  ctx.beginPath(); ctx.ellipse(-2 + step * 6, -2, 5, 3, 0, 0, 6.283); ctx.ellipse(4 - step * 6, -2, 5, 3, 0, 0, 6.283); ctx.fill();
-  // body: red checked jacket
-  ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.roundRect(-9, -44, 18, 26, 6); ctx.fill();
-  ctx.strokeStyle = 'rgba(40,10,10,.45)'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); for (const v of [-4, 2]) { ctx.moveTo(v, -44); ctx.lineTo(v, -18); } for (const h of [-36, -28]) { ctx.moveTo(-9, h); ctx.lineTo(9, h); } ctx.stroke();
-  // head, beard, beanie
-  ctx.fillStyle = '#f2c4a0'; ctx.beginPath(); ctx.arc(0, -52, 8, 0, 6.283); ctx.fill();
-  ctx.fillStyle = '#8a4b22'; ctx.beginPath(); ctx.moveTo(-7, -52); ctx.quadraticCurveTo(0, -36, 8, -52); ctx.quadraticCurveTo(2, -47, -7, -52); ctx.fill();
-  ctx.fillStyle = '#1f1a1a'; ctx.beginPath(); ctx.arc(4, -54, 1.3, 0, 6.283); ctx.fill();
-  ctx.fillStyle = '#e8a13a'; ctx.beginPath(); ctx.arc(0, -57, 8.5, Math.PI, 0); ctx.fill(); ctx.fillRect(-9, -58, 18, 4);
-  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -66, 3, 0, 6.283); ctx.fill();
-  // arm with the axe
-  ctx.save(); ctx.translate(2, -40);
-  let a: number;
-  if (swing >= 0) a = swing < 0.6 ? -2.3 + (swing / 0.6) * 0.5 : -1.8 + ((swing - 0.6) / 0.4) * 3.2;  // wind up, then strike
-  else if (dragging) a = 2.6;
-  else a = 0.5 + step * 0.2;
-  ctx.rotate(a);
-  ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(13, 0); ctx.stroke();
-  if (!dragging) {
-    ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(12, -12); ctx.lineTo(14, 14); ctx.stroke();
-    ctx.fillStyle = '#b9c2cc'; ctx.beginPath(); ctx.moveTo(10, -14); ctx.lineTo(20, -18); ctx.lineTo(20, -6); ctx.lineTo(12, -8); ctx.fill();
+  ctx.translate(0, -(walkT ? Math.abs(step) * 2 : 0));
+  // feet
+  ctx.fillStyle = '#9fb3cf';
+  ctx.beginPath(); ctx.ellipse(-6 + step * 4, -2, 7, 4, 0, 0, 6.283); ctx.ellipse(7 - step * 4, -2, 7, 4, 0, 0, 6.283); ctx.fill();
+  // back arm (cheering: both arms up)
+  const arm = (ang: number, len = 14) => {
+    ctx.save(); ctx.rotate(ang);
+    ctx.fillStyle = '#e9eef8'; ctx.beginPath(); ctx.ellipse(len * 0.55, 0, len * 0.6, 5.5, 0, 0, 6.283); ctx.fill();
+    ctx.restore();
+  };
+  if (cheer) { ctx.save(); ctx.translate(-9, -34); arm(-2.3 + Math.sin(Date.now() / 90) * 0.2); ctx.restore(); }
+  // fluffy body: outline puffs, then fill puffs, then soft highlights
+  ctx.fillStyle = '#b9c6dd'; ctx.beginPath(); for (const [px, py, r] of FLUFF) { ctx.moveTo(px + r + 1.5, py); ctx.arc(px, py, r + 1.5, 0, 6.283); } ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.beginPath(); for (const [px, py, r] of FLUFF) { ctx.moveTo(px + r, py); ctx.arc(px, py, r, 0, 6.283); } ctx.fill();
+  ctx.fillStyle = 'rgba(200,214,240,.55)'; ctx.beginPath(); for (const [px, py, r] of FLUFF) { if (py > -26) { ctx.moveTo(px + r * 0.5, py + r * 0.3); ctx.arc(px, py + r * 0.3, r * 0.5, 0, 6.283); } } ctx.fill();
+  // face
+  ctx.fillStyle = '#a9c4ea'; ctx.beginPath(); ctx.ellipse(4, -40, 9, 8, 0, 0, 6.283); ctx.fill();
+  ctx.fillStyle = '#1d2433';
+  if (cheer) { // happy closed eyes ^ ^
+    ctx.strokeStyle = '#1d2433'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-1, -41); ctx.lineTo(1, -43); ctx.lineTo(3, -41); ctx.moveTo(6, -41); ctx.lineTo(8, -43); ctx.lineTo(10, -41); ctx.stroke();
+    ctx.fillStyle = '#e0596a'; ctx.beginPath(); ctx.ellipse(5, -36, 3.5, 2.6, 0, 0, Math.PI); ctx.fill();
+  } else {
+    ctx.beginPath(); ctx.arc(1, -42, 1.7, 0, 6.283); ctx.arc(8, -42, 1.7, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = '#1d2433'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(5, -38, 2.5, 0.2, Math.PI - 0.2); ctx.stroke();
   }
+  ctx.fillStyle = 'rgba(255,140,160,.5)'; ctx.beginPath(); ctx.arc(-2, -37, 2.2, 0, 6.283); ctx.arc(11, -37, 2.2, 0, 6.283); ctx.fill();
+  // little horns
+  ctx.fillStyle = '#e8d3a6'; ctx.beginPath(); ctx.moveTo(-6, -58); ctx.quadraticCurveTo(-10, -66, -4, -68); ctx.quadraticCurveTo(-4, -62, -2, -58); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(6, -58); ctx.quadraticCurveTo(10, -66, 4, -68); ctx.quadraticCurveTo(4, -62, 2, -58); ctx.fill();
+  // front arm with the axe
+  ctx.save(); ctx.translate(11, -31);
+  let a: number;
+  if (cheer) a = -1.2 + Math.sin(Date.now() / 90 + 1) * 0.2;
+  else if (swing >= 0) a = swing < 0.6 ? -1.75 + (swing / 0.6) * 0.3 : -1.45 + ((swing - 0.6) / 0.4) * 2.6;
+  else if (dragging) a = 2.6;
+  else a = 0.6 + step * 0.2;
+  ctx.rotate(a);
+  if (!dragging) {
+    ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(13, -12); ctx.lineTo(15, 14); ctx.stroke();
+    ctx.fillStyle = '#b9c2cc'; ctx.beginPath(); ctx.moveTo(11, -14); ctx.lineTo(22, -18); ctx.lineTo(22, -5); ctx.lineTo(13, -7); ctx.fill();
+  }
+  ctx.fillStyle = '#e9eef8'; ctx.beginPath(); ctx.ellipse(8, 0, 9, 5.5, 0, 0, 6.283); ctx.fill();
   ctx.restore();
   ctx.restore();
 }
