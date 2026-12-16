@@ -101,7 +101,7 @@ export class Events {
     const L = this.lumber; if (!L) return;
     const k = this.scale(), W = this.w.W;
     L.t += dt;
-    const standX = L.treeX - L.dir * 34 * k;
+    const standX = L.treeX - L.dir * (62 * 0.42 + 14) * k;
     if (L.phase === 'grow') {
       L.h = Math.min(1, L.t / 1.2);
       if (L.t > 1.2) { L.phase = 'walk'; L.t = 0; }
@@ -203,7 +203,7 @@ export class Events {
       const gy = this.ground(L.treeX);
       ctx.save(); ctx.translate(L.treeX, gy);
       ctx.rotate(L.fd * L.ang);
-      fir(ctx, 70 * k * L.h, L.hits);
+      fir(ctx, 62 * k * L.h, L.hits);
       ctx.restore();
       if (L.phase !== 'grow') {
         const walking = L.phase === 'walk' || L.phase === 'drag';
@@ -288,19 +288,41 @@ function drawTrain(ctx: CanvasRenderingContext2D, now: number) {
   ctx.beginPath(); ctx.moveTo(ex + 190 + Math.cos(a) * 26, -52 + Math.sin(a) * 26); ctx.lineTo(ex + 310 + Math.cos(a) * 26, -52 + Math.sin(a) * 26); ctx.stroke();
 }
 
-// ---------- the small fir ----------
+// ---------- the small fir: round and fluffy, made of overlapping puffs ----------
+const FIR_PUFFS: [number, number, number][] = (() => {
+  // [x, y, r] in units of the tree height, from the bottom row up; fixed so it doesn't flicker
+  const out: [number, number, number][] = [];
+  const rows = [[0.2, 0.36, 5], [0.4, 0.3, 4], [0.58, 0.22, 3], [0.74, 0.14, 2], [0.86, 0.08, 1]] as const;
+  for (const [y, half, n] of rows) {
+    for (let i = 0; i < n; i++) {
+      const u = n === 1 ? 0 : i / (n - 1) * 2 - 1;
+      out.push([u * half, y - Math.abs(u) * 0.03, 0.1 + half * 0.22]);
+    }
+  }
+  return out;
+})();
 function fir(ctx: CanvasRenderingContext2D, h: number, hits: number) {
   if (h < 2) return;
-  const w = h * 0.55;
-  ctx.fillStyle = '#6b4226'; ctx.fillRect(-h * 0.05, -h * 0.16, h * 0.1, h * 0.16);
-  if (hits) { ctx.fillStyle = '#e8c48a'; ctx.fillRect(-h * 0.05, -h * 0.1, h * 0.1 * Math.min(1, hits / 4), h * 0.05); }
-  const tiers = [[0.12, 0.55, 1], [0.38, 0.8, 0.78], [0.6, 1.02, 0.56]];
-  for (const [b, t, s] of tiers) {
-    ctx.fillStyle = '#2f6b45';
-    ctx.beginPath(); ctx.moveTo(-w * s, -h * b); ctx.lineTo(0, -h * t); ctx.lineTo(w * s, -h * b); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#f3f6ff';
-    ctx.beginPath(); ctx.moveTo(-w * s * 0.9, -h * b - 1); ctx.quadraticCurveTo(0, -h * (b + 0.1), w * s * 0.9, -h * b - 1); ctx.quadraticCurveTo(0, -h * (b + 0.04), -w * s * 0.9, -h * b - 1); ctx.fill();
-  }
+  ctx.fillStyle = '#6b4226'; ctx.beginPath(); ctx.roundRect(-h * 0.06, -h * 0.14, h * 0.12, h * 0.14, h * 0.03); ctx.fill();
+  if (hits) { ctx.fillStyle = '#e8c48a'; ctx.fillRect(-h * 0.06, -h * 0.08, h * 0.12 * Math.min(1, hits / 4), h * 0.04); }
+  // dark outline layer, then the body, then light tufts, then snow caps
+  const layer = (grow: number, dy: number, col: string | CanvasGradient, only?: (k: number) => boolean) => {
+    ctx.fillStyle = col; ctx.beginPath();
+    FIR_PUFFS.forEach(([x, y, r], k) => { if (only && !only(k)) return; ctx.moveTo(x * h + r * h * grow, -y * h + dy * h); ctx.arc(x * h, -y * h + dy * h, r * h * grow, 0, 6.283); });
+    ctx.fill();
+  };
+  layer(1.08, 0.01, '#1d4a30');
+  const g = ctx.createLinearGradient(-h * 0.4, -h, h * 0.4, 0);
+  g.addColorStop(0, '#5fae6a'); g.addColorStop(0.6, '#3a8450'); g.addColorStop(1, '#2a6a3f');
+  layer(1, 0, g);
+  layer(0.55, -0.03, 'rgba(140,210,140,.35)');
+  ctx.fillStyle = '#f6f8ff';
+  FIR_PUFFS.forEach(([x, y, r], k) => {
+    if (k % 3 === 1) return; // leave some puffs bare so it reads as a fluffy green tree, not polka dots
+    ctx.beginPath(); ctx.ellipse(x * h - r * h * 0.2, -y * h - r * h * 0.7, r * h * 0.5, r * h * 0.2, -0.2, 0, 6.283); ctx.fill();
+  });
+  // a little star-shaped snow tuft on top
+  ctx.beginPath(); ctx.arc(0, -h * 0.97, h * 0.07, 0, 6.283); ctx.fill();
 }
 
 // ---------- the lumberjack (drawn with shapes: beanie, beard, red checked jacket, axe) ----------
