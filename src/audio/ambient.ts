@@ -1,10 +1,9 @@
 // Winter ambience synthesised with Web Audio — no audio files to download.
-// Soft wind (filtered noise with slow gusts) + distant bells now and then,
+// Distant bells now and then (no wind: it was too much on a work desktop),
 // plus tiny UI sounds. Browsers only allow sound after a user gesture.
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
-let windGain: GainNode | null = null;
 let bellTimer = 0;
 let enabled = false;
 let volume = 0.6;
@@ -18,39 +17,6 @@ function ensure() {
   master.gain.value = 0;
   master.connect(ctx.destination);
 
-  // brown-ish noise loop for wind
-  const len = ctx.sampleRate * 4;
-  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-  const d = buf.getChannelData(0);
-  let last = 0;
-  for (let i = 0; i < len; i++) {
-    last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
-    d[i] = last * 3.5;
-  }
-  const src = ctx.createBufferSource();
-  src.buffer = buf;
-  src.loop = true;
-  const lp = ctx.createBiquadFilter();
-  lp.type = 'lowpass';
-  lp.frequency.value = 520;
-  lp.Q.value = 0.7;
-  windGain = ctx.createGain();
-  windGain.gain.value = 0.35;
-  // slow gusts move both loudness and brightness
-  const lfo = ctx.createOscillator();
-  lfo.frequency.value = 0.07;
-  const lfoAmt = ctx.createGain();
-  lfoAmt.gain.value = 0.18;
-  lfo.connect(lfoAmt).connect(windGain.gain);
-  const lfo2 = ctx.createOscillator();
-  lfo2.frequency.value = 0.045;
-  const lfo2Amt = ctx.createGain();
-  lfo2Amt.gain.value = 220;
-  lfo2.connect(lfo2Amt).connect(lp.frequency);
-  src.connect(lp).connect(windGain).connect(master);
-  src.start();
-  lfo.start();
-  lfo2.start();
   return ctx;
 }
 
