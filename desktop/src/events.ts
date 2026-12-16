@@ -224,67 +224,94 @@ export class Events {
   }
 }
 
-// ---------- the train (original design: green engine, blue coaches with warm windows) ----------
+// ---------- the train: our own "Christmas Express" — red with gold, green trim, garlands of lights ----------
 const TRAIN_LEN = 1500; // plate units, from the last coach to the engine's front
+const RED = '#c62a2f', RED_D = '#8f1c22', GOLD = '#e0b04a', GREEN = '#2f6b45', CREAM = '#f3e6c8';
+function garland(ctx: CanvasRenderingContext2D, x0: number, x1: number, y: number, now: number, seed: number) {
+  const n = Math.max(2, Math.round((x1 - x0) / 90));
+  ctx.strokeStyle = GREEN; ctx.lineWidth = 9; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x0, y);
+  for (let i = 0; i < n; i++) { const a = x0 + ((x1 - x0) * i) / n, b = x0 + ((x1 - x0) * (i + 1)) / n; ctx.quadraticCurveTo((a + b) / 2, y + 26, b, y); }
+  ctx.stroke();
+  const cols = ['#ffd86b', '#ff6b6b', '#7fd0ff', '#9cff9c'];
+  for (let i = 0; i <= n * 2; i++) {
+    const u = i / (n * 2), x = x0 + (x1 - x0) * u, seg = (u * n) % 1;
+    const yy = y + 26 * 2 * seg * (1 - seg) * 0.98;
+    const on = 0.55 + 0.45 * Math.sin(now / 260 + i * 1.7 + seed);
+    ctx.globalAlpha = on; ctx.fillStyle = cols[(i + seed) % 4];
+    ctx.beginPath(); ctx.arc(x, yy + 6, 7, 0, 6.283); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
 function drawTrain(ctx: CanvasRenderingContext2D, now: number) {
   // origin: left end of the last coach, on the rails; the train runs to the right
   const wheelRot = now / 160;
   const wheel = (x: number, r: number) => {
-    ctx.fillStyle = '#2a1e1a'; ctx.beginPath(); ctx.arc(x, -r, r, 0, 6.283); ctx.fill();
-    ctx.strokeStyle = '#c9a24a'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(x, -r, r * 0.72, 0, 6.283); ctx.stroke();
+    ctx.fillStyle = RED_D; ctx.beginPath(); ctx.arc(x, -r, r, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = GOLD; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(x, -r, r * 0.72, 0, 6.283); ctx.stroke();
     for (let k = 0; k < 3; k++) {
       const a = wheelRot + (k * Math.PI) / 3;
       ctx.beginPath(); ctx.moveTo(x - Math.cos(a) * r * 0.7, -r - Math.sin(a) * r * 0.7); ctx.lineTo(x + Math.cos(a) * r * 0.7, -r + Math.sin(a) * r * 0.7); ctx.stroke();
     }
   };
-  // rails shadow
   ctx.fillStyle = 'rgba(20,24,48,.35)'; ctx.fillRect(-20, -6, TRAIN_LEN + 40, 12);
-  // two coaches
+  // two coaches: red with a cream window band, snow on the roof and a garland of lights
   for (let c = 0; c < 2; c++) {
     const x = c * 420;
-    ctx.fillStyle = '#26365f'; ctx.beginPath(); ctx.roundRect(x, -230, 390, 180, 14); ctx.fill();
-    ctx.fillStyle = '#ecdfc0'; ctx.beginPath(); ctx.roundRect(x - 8, -252, 406, 30, 14); ctx.fill();     // roof
-    ctx.fillStyle = '#f4f7ff'; ctx.beginPath(); ctx.roundRect(x - 4, -266, 398, 20, 10); ctx.fill();     // snow on the roof
-    ctx.fillStyle = '#c9a24a'; ctx.fillRect(x, -92, 390, 8);
+    ctx.fillStyle = RED; ctx.beginPath(); ctx.roundRect(x, -230, 390, 180, 14); ctx.fill();
+    ctx.fillStyle = CREAM; ctx.fillRect(x, -214, 390, 96);
+    ctx.fillStyle = GREEN; ctx.beginPath(); ctx.roundRect(x - 8, -252, 406, 30, 14); ctx.fill();
+    ctx.fillStyle = '#f4f7ff'; ctx.beginPath(); ctx.roundRect(x - 4, -266, 398, 20, 10); ctx.fill();
+    ctx.fillStyle = GOLD; ctx.fillRect(x, -100, 390, 8);
     for (let k = 0; k < 4; k++) {
       const wx = x + 26 + k * 90;
       const gl = ctx.createLinearGradient(0, -205, 0, -125);
-      gl.addColorStop(0, '#ffd98a'); gl.addColorStop(1, '#ff9e4a');
-      ctx.fillStyle = gl; ctx.beginPath(); ctx.roundRect(wx, -205, 62, 78, 10); ctx.fill();
+      gl.addColorStop(0, '#ffe6a0'); gl.addColorStop(1, '#ffad55');
+      ctx.fillStyle = gl; ctx.beginPath(); ctx.roundRect(wx, -205, 62, 78, 12); ctx.fill();
     }
-    ctx.fillStyle = '#1c1820'; ctx.fillRect(x + 20, -52, 350, 14);
+    garland(ctx, x + 6, x + 384, -226, now, c);
+    ctx.fillStyle = '#2a1a1c'; ctx.fillRect(x + 20, -52, 350, 14);
     wheel(x + 70, 34); wheel(x + 320, 34);
-    ctx.fillStyle = '#3a2d28'; ctx.fillRect(x + 390, -80, 30, 10); // coupling
+    ctx.fillStyle = '#3a2d28'; ctx.fillRect(x + 390, -80, 30, 10);
   }
-  // tender
+  // tender full of presents
   const tx = 840;
-  ctx.fillStyle = '#1f5a45'; ctx.beginPath(); ctx.roundRect(tx, -190, 200, 140, 10); ctx.fill();
-  ctx.fillStyle = '#f4f7ff'; ctx.beginPath(); ctx.ellipse(tx + 100, -192, 96, 16, 0, Math.PI, 0); ctx.fill();
-  ctx.fillStyle = '#c9a24a'; ctx.fillRect(tx, -110, 200, 7);
+  const gifts: [number, number, string, string][] = [[14, 60, '#2f8fd8', GOLD], [80, 74, GOLD, RED], [150, 52, '#7a3fc0', '#f4f7ff']];
+  for (const [gx, gs, c1, c2] of gifts) {
+    ctx.fillStyle = c1; ctx.fillRect(tx + gx, -190 - gs, gs, gs);
+    ctx.fillStyle = c2; ctx.fillRect(tx + gx + gs / 2 - 5, -190 - gs, 10, gs); ctx.fillRect(tx + gx, -190 - gs / 2 - 5, gs, 10);
+  }
+  ctx.fillStyle = RED; ctx.beginPath(); ctx.roundRect(tx, -190, 200, 140, 10); ctx.fill();
+  ctx.fillStyle = GOLD; ctx.fillRect(tx, -110, 200, 7);
+  garland(ctx, tx + 6, tx + 194, -186, now, 2);
   wheel(tx + 50, 32); wheel(tx + 150, 32);
   ctx.fillStyle = '#3a2d28'; ctx.fillRect(tx + 200, -80, 20, 10);
   // engine
   const ex = 1060;
-  ctx.fillStyle = '#1f5a45'; ctx.beginPath(); ctx.roundRect(ex, -270, 140, 220, 12); ctx.fill();          // cab
-  ctx.fillStyle = '#163f31'; ctx.beginPath(); ctx.roundRect(ex - 10, -290, 160, 30, 10); ctx.fill();       // cab roof
-  ctx.fillStyle = '#ffd98a'; ctx.beginPath(); ctx.roundRect(ex + 30, -240, 70, 70, 10); ctx.fill();         // cab window
-  ctx.fillStyle = '#21664f'; ctx.beginPath(); ctx.roundRect(ex + 140, -200, 280, 130, 60); ctx.fill();      // boiler
-  ctx.fillStyle = '#c9a24a'; for (const bx of [200, 280, 360]) ctx.fillRect(ex + bx, -200, 10, 130);      // brass bands
-  ctx.fillStyle = '#1a1a22'; ctx.beginPath(); ctx.roundRect(ex + 390, -195, 50, 120, 20); ctx.fill();       // smokebox
-  ctx.fillStyle = '#1a1a22'; ctx.beginPath(); ctx.moveTo(ex + 360, -200); ctx.lineTo(ex + 350, -290); ctx.lineTo(ex + 400, -290); ctx.lineTo(ex + 390, -200); ctx.fill(); // chimney
-  ctx.fillRect(ex + 340, -305, 70, 18);
-  ctx.fillStyle = '#c9a24a'; ctx.beginPath(); ctx.arc(ex + 260, -212, 18, Math.PI, 0); ctx.fill();         // dome
+  ctx.fillStyle = RED; ctx.beginPath(); ctx.roundRect(ex, -270, 140, 220, 12); ctx.fill();
+  ctx.fillStyle = GREEN; ctx.beginPath(); ctx.roundRect(ex - 10, -290, 160, 30, 10); ctx.fill();
+  ctx.fillStyle = '#f4f7ff'; ctx.beginPath(); ctx.roundRect(ex - 6, -302, 152, 16, 8); ctx.fill();
+  ctx.fillStyle = '#ffe6a0'; ctx.beginPath(); ctx.roundRect(ex + 30, -240, 70, 70, 12); ctx.fill();
+  ctx.fillStyle = RED; ctx.beginPath(); ctx.roundRect(ex + 140, -200, 280, 130, 60); ctx.fill();
+  ctx.fillStyle = GOLD; for (const bx of [200, 280, 360]) ctx.fillRect(ex + bx, -200, 10, 130);
+  ctx.fillStyle = GREEN; ctx.beginPath(); ctx.roundRect(ex + 390, -195, 50, 120, 20); ctx.fill();
+  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.moveTo(ex + 360, -200); ctx.lineTo(ex + 350, -290); ctx.lineTo(ex + 400, -290); ctx.lineTo(ex + 390, -200); ctx.fill();
+  ctx.fillStyle = GREEN; ctx.fillRect(ex + 340, -305, 70, 18);
+  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.arc(ex + 260, -212, 18, Math.PI, 0); ctx.fill();
+  // a wreath with a red bow on the front
+  ctx.strokeStyle = GREEN; ctx.lineWidth = 14; ctx.beginPath(); ctx.arc(ex + 415, -135, 30, 0, 6.283); ctx.stroke();
+  for (let k = 0; k < 6; k++) { const a = (k / 6) * 6.283 + 0.3; ctx.fillStyle = '#ff6b6b'; ctx.beginPath(); ctx.arc(ex + 415 + Math.cos(a) * 30, -135 + Math.sin(a) * 30, 5, 0, 6.283); ctx.fill(); }
+  ctx.fillStyle = RED; ctx.beginPath(); ctx.moveTo(ex + 415, -165); ctx.lineTo(ex + 395, -180); ctx.lineTo(ex + 395, -152); ctx.closePath(); ctx.moveTo(ex + 415, -165); ctx.lineTo(ex + 435, -180); ctx.lineTo(ex + 435, -152); ctx.closePath(); ctx.fill();
   // headlamp with a warm beam
   const beam = ctx.createLinearGradient(ex + 440, 0, ex + 760, 0);
   beam.addColorStop(0, 'rgba(255,230,170,.55)'); beam.addColorStop(1, 'rgba(255,230,170,0)');
-  ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(ex + 440, -160); ctx.lineTo(ex + 780, -220); ctx.lineTo(ex + 780, -60); ctx.lineTo(ex + 440, -130); ctx.fill();
-  ctx.fillStyle = '#ffe9b0'; ctx.beginPath(); ctx.arc(ex + 440, -145, 16, 0, 6.283); ctx.fill();
-  ctx.fillStyle = '#b8322f'; ctx.beginPath(); ctx.moveTo(ex + 420, -60); ctx.lineTo(ex + 470, -10); ctx.lineTo(ex + 420, -10); ctx.fill(); // cowcatcher
-  ctx.fillStyle = '#1c1820'; ctx.fillRect(ex, -52, 430, 14);
+  ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(ex + 440, -100); ctx.lineTo(ex + 780, -160); ctx.lineTo(ex + 780, -20); ctx.lineTo(ex + 440, -80); ctx.fill();
+  ctx.fillStyle = '#ffe9b0'; ctx.beginPath(); ctx.arc(ex + 442, -90, 13, 0, 6.283); ctx.fill();
+  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.moveTo(ex + 420, -60); ctx.lineTo(ex + 470, -10); ctx.lineTo(ex + 420, -10); ctx.fill();
+  ctx.fillStyle = '#2a1a1c'; ctx.fillRect(ex, -52, 430, 14);
   wheel(ex + 70, 40); wheel(ex + 190, 52); wheel(ex + 310, 52); wheel(ex + 400, 30);
-  // connecting rod
   const a = wheelRot;
-  ctx.strokeStyle = '#d8d2c4'; ctx.lineWidth = 8; ctx.lineCap = 'round';
+  ctx.strokeStyle = '#e8e2d4'; ctx.lineWidth = 8; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(ex + 190 + Math.cos(a) * 26, -52 + Math.sin(a) * 26); ctx.lineTo(ex + 310 + Math.cos(a) * 26, -52 + Math.sin(a) * 26); ctx.stroke();
 }
 
