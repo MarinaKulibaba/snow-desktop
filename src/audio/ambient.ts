@@ -52,7 +52,6 @@ function scheduleBells() {
 export function setSound(on: boolean, vol = volume) {
   volume = vol;
   enabled = on;
-  if (!on) engOn = false;
   if (on) ensure();
   if (!ctx || !master) return;
   if (on && ctx.state === 'suspended') ctx.resume();
@@ -92,27 +91,8 @@ function whistle() {
   f.connect(g).connect(master);
 }
 
-// Tractor engine: a low pulsing hum, only while sound is on and the tractor drives.
-let eng: { o: OscillatorNode; g: GainNode; lfo: OscillatorNode } | null = null;
-let engOn = false;
-export function engine(on: boolean, level: number) {
-  const want = on && enabled;
-  if (want === engOn) return;
-  engOn = want;
-  if (!ctx || !master) return;
-  if (want && !eng) {
-    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 52;
-    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 260;
-    const g = ctx.createGain(); g.gain.value = 0;
-    const lfo = ctx.createOscillator(); lfo.frequency.value = 11;
-    const la = ctx.createGain(); la.gain.value = 0.02;
-    lfo.connect(la).connect(g.gain);
-    o.connect(f).connect(g).connect(master);
-    o.start(); lfo.start();
-    eng = { o, g, lfo };
-  }
-  if (eng) eng.g.gain.linearRampToValueAtTime(want ? 0.06 * level : 0, ctx.currentTime + 0.8);
-}
+// The tractor used to have a low engine hum; it sounded like wind howling, so it is silent now.
+export function engine(_on: boolean, _level: number) { /* silent */ }
 
 function crunch(vol = 0.12, band = 1800) {
   if (!ctx || !master) return;
