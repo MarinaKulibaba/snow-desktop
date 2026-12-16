@@ -1,0 +1,14 @@
+{
+  "name": "snow-desktop",
+  "productName": "Сніг на робочому столі",
+  "version": "0.1.0",
+  "description": "Snow that piles up on your windows, folders and Dock, with a tractor and snowmen",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "33.2.1"
+  }
+}

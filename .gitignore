@@ -1,0 +1,8 @@
+node_modules/
+dist/
+out/
+release/
+work/
+desktop/app/renderer/
+*.zip
+.DS_Store

@@ -1,0 +1,76 @@
+# Builds the Mac app on a free GitHub macOS machine and publishes it on the Releases page.
+# Runs on every push to main, or by hand (Actions → Build Mac app → Run workflow).
+name: Build Mac app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build the overlay page
+        run: |
+          npm install --no-audit --no-fund
+          npm run desktop:build
+
+      - name: App icon
+        run: |
+          mkdir icon.iconset
+          for s in 16 32 128 256 512; do
+            sips -z $s $s desktop/build/icon.png --out icon.iconset/icon_${s}x${s}.png >/dev/null
+            sips -z $((s*2)) $((s*2)) desktop/build/icon.png --out icon.iconset/icon_${s}x${s}@2x.png >/dev/null
+          done
+          iconutil -c icns icon.iconset -o desktop/build/icon.icns
+
+      - name: Package Snow Desktop.app (Apple silicon + Intel)
+        working-directory: desktop/app
+        run: |
+          npm install --no-audit --no-fund
+          npx --yes @electron/packager@18.3.6 . "Snow Desktop" \
+            --platform=darwin --arch=arm64,x64 \
+            --icon=../build/icon.icns \
+            --app-bundle-id=ua.marina.snowdesktop \
+            --app-category-type=public.app-category.entertainment \
+            --extend-info=../build/Info.plist \
+            --ignore='^/node_modules' --ignore='\.command$' --ignore='\.md$' \
+            --out=../../out --overwrite
+
+      - name: Sign locally (ad-hoc) and make disk images
+        run: |
+          mkdir -p release
+          for arch in arm64 x64; do
+            APP="out/Snow Desktop-darwin-$arch/Snow Desktop.app"
+            codesign --force --deep --sign - "$APP"
+            codesign --verify --deep "$APP"
+            STAGE="stage-$arch"; mkdir -p "$STAGE"
+            cp -R "$APP" "$STAGE/"
+            ln -s /Applications "$STAGE/Applications"
+            hdiutil create -volname "Snow Desktop" -srcfolder "$STAGE" -ov -format UDZO "release/Snow-Desktop-$arch.dmg"
+          done
+          ls -la release
+
+      - name: Publish on Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Snow Desktop 1.0.${{ github.run_number }}
+          body: |
+            **Як встановити**
+            1. Завантаж `Snow-Desktop-arm64.dmg` (Mac на M1–M4) або `Snow-Desktop-x64.dmg` (Mac на Intel).
+            2. Відкрий файл і перетягни Snow Desktop у папку «Програми».
+            3. Перший запуск: у «Програмах» правий клік на Snow Desktop → «Відкрити» → «Відкрити».
+               Якщо такого пункту немає: Системні параметри → Конфіденційність і безпека → «Все одно відкрити».
+            4. У рядку меню з'явиться сніжинка, а знизу праворуч — панель із кнопками.
+          files: release/*.dmg
