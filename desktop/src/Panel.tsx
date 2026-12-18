@@ -21,9 +21,9 @@ function Svg({ d }: { d: JSX.Element }) {
 
 export type PanelProps = {
   treeOn: boolean; treeOpen: boolean; tractorOn: boolean; sling: boolean; garland: boolean; sound: boolean;
-  level: number; autoTractor: boolean; autoEvents: boolean; fights: boolean;
+  level: number; autoTractor: boolean; autoEvents: boolean; fights: boolean; carOn: boolean; catOn: boolean; yetiOn: boolean; volume: number;
   onTree(): void; onGarland(): void; onTractor(): void; onSling(): void; onShake(): void; onSound(): void;
-  onLevel(n: number): void; onAutoTractor(b: boolean): void; onAutoEvents(b: boolean): void; onFights(b: boolean): void; onTrain(): void; onLumber(): void; onReset(what: 'snow' | 'men' | 'all'): void;
+  onLevel(n: number): void; onAutoTractor(b: boolean): void; onAutoEvents(b: boolean): void; onFights(b: boolean): void; onCarOn(b: boolean): void; onCatOn(b: boolean): void; onYetiOn(b: boolean): void; onVolume(v: number): void; onCar(): void; onLumber(): void; onReset(what: 'snow' | 'men' | 'all'): void;
 };
 
 export function Panel(p: PanelProps) {
@@ -39,10 +39,16 @@ export function Panel(p: PanelProps) {
             ))}
           </div>
           <label className="tgl"><input type="checkbox" checked={p.autoTractor} onChange={(e) => p.onAutoTractor(e.target.checked)} /> Трактор приїжджає сам, коли вікно завалило</label>
-          <label className="tgl"><input type="checkbox" checked={p.autoEvents} onChange={(e) => p.onAutoEvents(e.target.checked)} /> Потяг і лісоруб часом приходять самі</label>
+          <div className="pop__label">Мешканці містечка</div>
+          <label className="tgl"><input type="checkbox" checked={p.catOn} onChange={(e) => p.onCatOn(e.target.checked)} /> Кіт</label>
+          <label className="tgl"><input type="checkbox" checked={p.carOn} onChange={(e) => p.onCarOn(e.target.checked)} /> Літаюча машинка</label>
+          <label className="tgl"><input type="checkbox" checked={p.yetiOn} onChange={(e) => p.onYetiOn(e.target.checked)} /> Єті-лісоруб</label>
           <label className="tgl"><input type="checkbox" checked={p.fights} onChange={(e) => p.onFights(e.target.checked)} /> Сніговики граються в сніжки</label>
+          <label className="tgl"><input type="checkbox" checked={p.autoEvents} onChange={(e) => p.onAutoEvents(e.target.checked)} /> Машинка та єті приходять самі</label>
+          <div className="pop__label">Гучність</div>
+          <input className="vol" type="range" min={0} max={100} value={Math.round(p.volume * 100)} onChange={(e) => p.onVolume(Number(e.target.value) / 100)} />
           <div className="pop__actions">
-            <button onClick={p.onTrain}>Пустити потяг</button>
+            <button onClick={p.onCar}>Покликати машинку</button>
             <button onClick={p.onLumber}>Покликати лісоруба</button>
           </div>
         </div>

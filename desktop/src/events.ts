@@ -2,17 +2,17 @@ import { CELL, type World } from './world';
 import type { Game, Man } from './game';
 import { stack } from '../../src/scene/snowmen/parts';
 import { sfx } from '../../src/audio/ambient';
-import { LANE } from '../../src/scene/config';
+import { Car, drawGift, type Drop } from './car';
+import { Cat, type CatEnv } from './cat';
 
 // Little things that happen on their own in the village:
-//  • a steam train runs along the street on the wallpaper now and then,
+//  • a little flying Christmas car glides over the rooftops, hovers, opens its door and flies off,
+//  • a curious cat lives along the bottom of the screen and gets up to things,
 //  • a lumberjack walks in, chops down a small fir on the snow and drags it away,
 //  • snowmen standing near each other have snowball fights.
 
-const PW = 3520, PH = 1980; // village plate size, same cover mapping as the houses and the tree
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
-type Puff = { x: number; y: number; r: number; vx: number; vy: number; t: number };
 type Chip = { x: number; y: number; vx: number; vy: number; t: number; rot: number; star?: boolean };
 type Ball = { x: number; y: number; vx: number; vy: number; t: number; from: string; to: string };
 
@@ -22,21 +22,65 @@ type Lumber = {
 };
 
 export class Events {
-  auto = true;           // trains and lumberjacks come by themselves
+  auto = true;           // the car and the yeti come by themselves
   fights = true;         // snowmen throw snowballs at each other
-  train: { x: number | null; whistled: boolean } | null = null;
+  carOn = true; yetiOn = true;
+  car: Car | null = null;
+  cat: Cat | null = null;
+  gifts: { id: number; x: number; y: number; open: number; cat: boolean; color: string; life: number }[] = [];
+  baubles: { x: number; y: number; vx: number; vy: number; color: string; life: number }[] = [];
+  private falling: Drop[] = [];
+  private giftId = 0;
   lumber: Lumber | null = null;
-  private puffs: Puff[] = [];
   private chips: Chip[] = [];
   private balls: Ball[] = [];
-  private trainT = rnd(20, 35);
+  private carT = rnd(25, 40);
   private lumberT = rnd(40, 60);
   private fightT = rnd(3, 6);
 
   constructor(private w: World, private g: Game) {}
 
   // ---------- triggers ----------
-  startTrain() { if (!this.train) { this.train = { x: null, whistled: false }; } }
+  startCar() {
+    if (this.car) return;
+    // hover somewhere the sky isn't covered by a window, above free snow (not the Dock or the panel)
+    const W = this.w.W, H = this.w.H, env = this.catEnv();
+    let best: { x: number; y: number } | undefined;
+    for (let i = 0; i < 60 && !best; i++) {
+      const x = W * rnd(0.15, 0.75), y = H * rnd(0.2, 0.34);
+      const covered = this.w.info.windows.some((v) => x > v.x - 70 && x < v.x + v.w + 70 && y > v.y - 50 && y < v.y + v.h + 40);
+      if (!covered && env.freeX(x)) best = { x, y };
+    }
+    if (!best) for (let i = 0; i < 40 && !best; i++) { const x = W * rnd(0.15, 0.75); if (env.freeX(x)) best = { x, y: H * rnd(0.2, 0.3) }; }
+    this.car = new Car(W, H, (d) => this.falling.push(d), best);
+    sfx('on');
+  }
+  get catOn() { return this.cat ? this.cat.enabled : true; }
+  set catOn(b: boolean) { this.ensureCat(); if (this.cat) this.cat.enabled = b; }
+  set calm(b: boolean) { this.ensureCat(); if (this.cat) this.cat.calm = b; }
+  private ensureCat() { if (!this.cat && this.w.surfs.get('floor')) this.cat = new Cat(this.catEnv()); }
+  private unit() { return Math.max(0.8, Math.min(1.6, this.w.H / 900)) * 1.7; }
+
+  catEnv(): CatEnv {
+    const W = this.w.W, H = this.w.H, dock = this.w.info.dock, k = this.scale();
+    return {
+      W, H, k,
+      floor: (x) => this.ground(x),
+      winTop: (id, x) => {
+        const s = this.w.surfs.get('w:' + id); if (!s || !this.w.info.windows.some((v) => v.id === id)) return null;
+        const i = Math.max(0, Math.min(s.h.length - 1, Math.round((x - s.x0) / CELL)));
+        return s.top - s.h[i] * 0.7;
+      },
+      windows: this.w.info.windows,
+      mouse: this.w.mouse,
+      tree: this.g.tree.on ? { x: this.g.tree.x, y: this.g.tree.y, h: this.g.tree.h } : null,
+      men: this.g.men.filter((m) => m.key).map((m) => ({ id: m.id, x: m.x, y: m.y, h: m.balls.reduce((a, r) => a + r * 1.8, 0), floor: m.key === 'floor' })),
+      gifts: this.gifts,
+      baubles: this.baubles,
+      freeX: (x) => !(dock && x > dock.x - 40 && x < dock.x + dock.w + 40) && x < W - 470 && !(this.lumber && Math.abs(x - this.lumber.treeX) < 90),
+      sfx: (kind) => sfx(kind),
+    };
+  }
   startLumber() {
     if (this.lumber) return;
     const s = this.w.surfs.get('floor'); if (!s) return;
@@ -62,30 +106,32 @@ export class Events {
 
   // ---------- step ----------
   step(dt: number) {
-    const W = this.w.W;
     if (this.auto) {
-      this.trainT -= dt; if (this.trainT <= 0) { this.trainT = rnd(70, 140); this.startTrain(); }
-      this.lumberT -= dt; if (this.lumberT <= 0) { this.lumberT = rnd(90, 170); this.startLumber(); }
+      if (this.carOn) { this.carT -= dt; if (this.carT <= 0) { this.carT = rnd(80, 160); this.startCar(); } }
+      if (this.yetiOn) { this.lumberT -= dt; if (this.lumberT <= 0) { this.lumberT = rnd(90, 170); this.startLumber(); } }
     }
+    if (this.car && !this.car.step(dt, this.unit())) this.car = null;
 
-    // train
-    const tr = this.train;
-    if (tr) {
-      const sc = Math.max(W / PW, this.w.H / PH);
-      if (tr.x === null) tr.x = -TRAIN_LEN * sc - 20;
-      tr.x += 260 * sc * dt;
-      const tx = tr.x;
-      if (!tr.whistled && tx > -TRAIN_LEN * sc * 0.4) { tr.whistled = true; sfx('whistle'); }
-      if (Math.random() < dt * 9) {
-        const oy = (this.w.H - PH * sc) / 2;
-        this.puffs.push({ x: tx + 1435 * sc, y: oy + (LANE.y - 310) * sc, r: rnd(22, 34) * sc, vx: -rnd(40, 90) * sc, vy: -rnd(80, 130) * sc, t: 0 });
+    // things falling out of the car: presents stay in the snow, baubles bounce and roll
+    for (let i = this.falling.length - 1; i >= 0; i--) {
+      const d = this.falling[i]; d.vy += 700 * dt; d.y += d.vy * dt;
+      const gy = this.ground(d.x);
+      if (d.y >= gy) {
+        this.falling.splice(i, 1);
+        if (d.kind === 'gift') { this.gifts.push({ id: ++this.giftId, x: d.x, y: gy, open: 0, cat: false, color: d.color, life: 150 }); sfx('pop'); for (let n = 0; n < 10; n++) this.w.chunk(d.x, gy - 4, rnd(-90, 90), -rnd(40, 140), 1.6); }
+        else this.baubles.push({ x: d.x, y: gy, vx: rnd(-50, 50), vy: -120, color: d.color, life: 30 });
       }
-      if (tx > W + 40) this.train = null;
     }
-    for (let i = this.puffs.length - 1; i >= 0; i--) {
-      const p = this.puffs[i]; p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy *= 0.985; p.r *= 1 + dt * 0.7;
-      if (p.t > 2.6) this.puffs.splice(i, 1);
+    for (let i = this.gifts.length - 1; i >= 0; i--) { const g = this.gifts[i]; g.y = this.ground(g.x); if (!g.cat) g.life -= dt; if (g.life <= 0) this.gifts.splice(i, 1); }
+    for (let i = this.baubles.length - 1; i >= 0; i--) {
+      const b = this.baubles[i]; b.life -= dt;
+      const gy = this.ground(b.x);
+      b.vy += 900 * dt; b.y += b.vy * dt; if (b.y >= gy) { b.y = gy; b.vy = Math.abs(b.vy) > 80 ? -b.vy * 0.4 : 0; }
+      b.x += b.vx * dt; b.vx *= Math.pow(0.35, dt);
+      if (b.life <= 0) this.baubles.splice(i, 1);
     }
+    this.ensureCat();
+    if (this.cat) this.cat.step(dt, this.catEnv());
 
     this.stepLumber(dt);
     this.stepFight(dt);
@@ -183,26 +229,35 @@ export class Events {
   private scale() { return 1.6 * Math.max(0.75, Math.min(1.5, this.w.H / 900)); }
 
   // ---------- drawing ----------
-  /** On the wallpaper layer: the train on the village street (windows are cut out of it afterwards). */
-  drawBack(ctx: CanvasRenderingContext2D, now: number, W: number, H: number) {
-    const tr = this.train; if (!tr || tr.x === null) return;
-    const sc = Math.max(W / PW, H / PH), oy = (H - PH * sc) / 2;
-    const y = oy + LANE.y * sc;
-    ctx.save();
-    ctx.translate(tr.x, y);
-    ctx.scale(sc, sc);
-    drawTrain(ctx, now);
-    ctx.restore();
-    for (const p of this.puffs) {
-      const a = Math.max(0, 0.38 * (1 - p.t / 2.6));
-      ctx.fillStyle = `rgba(235,240,255,${a})`;
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
-    }
+  /** On the wallpaper layer: the flying car over the rooftops (windows are cut out of it afterwards). */
+  drawBack(ctx: CanvasRenderingContext2D, now: number, _W: number, _H: number) {
+    if (this.car) this.car.draw(ctx, now, this.unit());
   }
 
   /** In front: the lumberjack, the fir, chips and flying snowballs. */
   drawFront(ctx: CanvasRenderingContext2D, now: number) {
     const L = this.lumber, k = this.scale();
+    const gs = k * 1.15;
+    for (const d of this.falling) {
+      if (d.kind === 'gift') drawGift(ctx, d.x, d.y, gs, d.color);
+      else { ctx.fillStyle = d.color; ctx.beginPath(); ctx.arc(d.x, d.y - 4 * gs, 4 * gs, 0, 6.283); ctx.fill(); }
+    }
+    for (const b of this.baubles) {
+      ctx.globalAlpha = Math.min(1, b.life / 2);
+      const r = 4.5 * gs, gr = ctx.createRadialGradient(b.x - r * 0.4, b.y - r * 1.4, r * 0.2, b.x, b.y - r, r);
+      gr.addColorStop(0, '#fff'); gr.addColorStop(0.3, b.color); gr.addColorStop(1, b.color);
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(b.x, b.y - r, r, 0, 6.283); ctx.fill();
+      ctx.fillStyle = '#d8c48a'; ctx.fillRect(b.x - r * 0.3, b.y - r * 2.2, r * 0.6, r * 0.4);
+    }
+    ctx.globalAlpha = 1;
+    const catGift = this.gifts.find((g) => g.cat);
+    for (const g of this.gifts) if (g !== catGift) { ctx.globalAlpha = Math.min(1, g.life / 2); drawGift(ctx, g.x, g.y, gs, g.color, g.open); }
+    ctx.globalAlpha = 1;
+    if (this.cat) {
+      const env = this.catEnv();
+      if (catGift && this.cat.pose === 'box') { this.cat.draw(ctx, now, env); drawGift(ctx, catGift.x, catGift.y, gs, catGift.color, 1); }
+      else { if (catGift) drawGift(ctx, catGift.x, catGift.y, gs, catGift.color, 1); this.cat.draw(ctx, now, env); }
+    }
     if (L) {
       const gy = this.ground(L.treeX);
       ctx.save(); ctx.translate(L.treeX, gy);
@@ -229,97 +284,6 @@ export class Events {
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s.x, s.y, 6, 0, 6.283); ctx.fill();
     }
   }
-}
-
-// ---------- the train: our own "Christmas Express" — red with gold, green trim, garlands of lights ----------
-const TRAIN_LEN = 1500; // plate units, from the last coach to the engine's front
-const RED = '#c62a2f', RED_D = '#8f1c22', GOLD = '#e0b04a', GREEN = '#2f6b45', CREAM = '#f3e6c8';
-function garland(ctx: CanvasRenderingContext2D, x0: number, x1: number, y: number, now: number, seed: number) {
-  const n = Math.max(2, Math.round((x1 - x0) / 90));
-  ctx.strokeStyle = GREEN; ctx.lineWidth = 9; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(x0, y);
-  for (let i = 0; i < n; i++) { const a = x0 + ((x1 - x0) * i) / n, b = x0 + ((x1 - x0) * (i + 1)) / n; ctx.quadraticCurveTo((a + b) / 2, y + 26, b, y); }
-  ctx.stroke();
-  const cols = ['#ffd86b', '#ff6b6b', '#7fd0ff', '#9cff9c'];
-  for (let i = 0; i <= n * 2; i++) {
-    const u = i / (n * 2), x = x0 + (x1 - x0) * u, seg = (u * n) % 1;
-    const yy = y + 26 * 2 * seg * (1 - seg) * 0.98;
-    const on = 0.55 + 0.45 * Math.sin(now / 260 + i * 1.7 + seed);
-    ctx.globalAlpha = on; ctx.fillStyle = cols[(i + seed) % 4];
-    ctx.beginPath(); ctx.arc(x, yy + 6, 7, 0, 6.283); ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-}
-function drawTrain(ctx: CanvasRenderingContext2D, now: number) {
-  // origin: left end of the last coach, on the rails; the train runs to the right
-  const wheelRot = now / 160;
-  const wheel = (x: number, r: number) => {
-    ctx.fillStyle = RED_D; ctx.beginPath(); ctx.arc(x, -r, r, 0, 6.283); ctx.fill();
-    ctx.strokeStyle = GOLD; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(x, -r, r * 0.72, 0, 6.283); ctx.stroke();
-    for (let k = 0; k < 3; k++) {
-      const a = wheelRot + (k * Math.PI) / 3;
-      ctx.beginPath(); ctx.moveTo(x - Math.cos(a) * r * 0.7, -r - Math.sin(a) * r * 0.7); ctx.lineTo(x + Math.cos(a) * r * 0.7, -r + Math.sin(a) * r * 0.7); ctx.stroke();
-    }
-  };
-  ctx.fillStyle = 'rgba(20,24,48,.35)'; ctx.fillRect(-20, -6, TRAIN_LEN + 40, 12);
-  // two coaches: red with a cream window band, snow on the roof and a garland of lights
-  for (let c = 0; c < 2; c++) {
-    const x = c * 420;
-    ctx.fillStyle = RED; ctx.beginPath(); ctx.roundRect(x, -230, 390, 180, 14); ctx.fill();
-    ctx.fillStyle = CREAM; ctx.fillRect(x, -214, 390, 96);
-    ctx.fillStyle = GREEN; ctx.beginPath(); ctx.roundRect(x - 8, -252, 406, 30, 14); ctx.fill();
-    ctx.fillStyle = '#f4f7ff'; ctx.beginPath(); ctx.roundRect(x - 4, -266, 398, 20, 10); ctx.fill();
-    ctx.fillStyle = GOLD; ctx.fillRect(x, -100, 390, 8);
-    for (let k = 0; k < 4; k++) {
-      const wx = x + 26 + k * 90;
-      const gl = ctx.createLinearGradient(0, -205, 0, -125);
-      gl.addColorStop(0, '#ffe6a0'); gl.addColorStop(1, '#ffad55');
-      ctx.fillStyle = gl; ctx.beginPath(); ctx.roundRect(wx, -205, 62, 78, 12); ctx.fill();
-    }
-    garland(ctx, x + 6, x + 384, -226, now, c);
-    ctx.fillStyle = '#2a1a1c'; ctx.fillRect(x + 20, -52, 350, 14);
-    wheel(x + 70, 34); wheel(x + 320, 34);
-    ctx.fillStyle = '#3a2d28'; ctx.fillRect(x + 390, -80, 30, 10);
-  }
-  // tender full of presents
-  const tx = 840;
-  const gifts: [number, number, string, string][] = [[14, 60, '#2f8fd8', GOLD], [80, 74, GOLD, RED], [150, 52, '#7a3fc0', '#f4f7ff']];
-  for (const [gx, gs, c1, c2] of gifts) {
-    ctx.fillStyle = c1; ctx.fillRect(tx + gx, -190 - gs, gs, gs);
-    ctx.fillStyle = c2; ctx.fillRect(tx + gx + gs / 2 - 5, -190 - gs, 10, gs); ctx.fillRect(tx + gx, -190 - gs / 2 - 5, gs, 10);
-  }
-  ctx.fillStyle = RED; ctx.beginPath(); ctx.roundRect(tx, -190, 200, 140, 10); ctx.fill();
-  ctx.fillStyle = GOLD; ctx.fillRect(tx, -110, 200, 7);
-  garland(ctx, tx + 6, tx + 194, -186, now, 2);
-  wheel(tx + 50, 32); wheel(tx + 150, 32);
-  ctx.fillStyle = '#3a2d28'; ctx.fillRect(tx + 200, -80, 20, 10);
-  // engine
-  const ex = 1060;
-  ctx.fillStyle = RED; ctx.beginPath(); ctx.roundRect(ex, -270, 140, 220, 12); ctx.fill();
-  ctx.fillStyle = GREEN; ctx.beginPath(); ctx.roundRect(ex - 10, -290, 160, 30, 10); ctx.fill();
-  ctx.fillStyle = '#f4f7ff'; ctx.beginPath(); ctx.roundRect(ex - 6, -302, 152, 16, 8); ctx.fill();
-  ctx.fillStyle = '#ffe6a0'; ctx.beginPath(); ctx.roundRect(ex + 30, -240, 70, 70, 12); ctx.fill();
-  ctx.fillStyle = RED; ctx.beginPath(); ctx.roundRect(ex + 140, -200, 280, 130, 60); ctx.fill();
-  ctx.fillStyle = GOLD; for (const bx of [200, 280, 360]) ctx.fillRect(ex + bx, -200, 10, 130);
-  ctx.fillStyle = GREEN; ctx.beginPath(); ctx.roundRect(ex + 390, -195, 50, 120, 20); ctx.fill();
-  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.moveTo(ex + 360, -200); ctx.lineTo(ex + 350, -290); ctx.lineTo(ex + 400, -290); ctx.lineTo(ex + 390, -200); ctx.fill();
-  ctx.fillStyle = GREEN; ctx.fillRect(ex + 340, -305, 70, 18);
-  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.arc(ex + 260, -212, 18, Math.PI, 0); ctx.fill();
-  // a wreath with a red bow on the front
-  ctx.strokeStyle = GREEN; ctx.lineWidth = 14; ctx.beginPath(); ctx.arc(ex + 415, -135, 30, 0, 6.283); ctx.stroke();
-  for (let k = 0; k < 6; k++) { const a = (k / 6) * 6.283 + 0.3; ctx.fillStyle = '#ff6b6b'; ctx.beginPath(); ctx.arc(ex + 415 + Math.cos(a) * 30, -135 + Math.sin(a) * 30, 5, 0, 6.283); ctx.fill(); }
-  ctx.fillStyle = RED; ctx.beginPath(); ctx.moveTo(ex + 415, -165); ctx.lineTo(ex + 395, -180); ctx.lineTo(ex + 395, -152); ctx.closePath(); ctx.moveTo(ex + 415, -165); ctx.lineTo(ex + 435, -180); ctx.lineTo(ex + 435, -152); ctx.closePath(); ctx.fill();
-  // headlamp with a warm beam
-  const beam = ctx.createLinearGradient(ex + 440, 0, ex + 760, 0);
-  beam.addColorStop(0, 'rgba(255,230,170,.55)'); beam.addColorStop(1, 'rgba(255,230,170,0)');
-  ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(ex + 440, -100); ctx.lineTo(ex + 780, -160); ctx.lineTo(ex + 780, -20); ctx.lineTo(ex + 440, -80); ctx.fill();
-  ctx.fillStyle = '#ffe9b0'; ctx.beginPath(); ctx.arc(ex + 442, -90, 13, 0, 6.283); ctx.fill();
-  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.moveTo(ex + 420, -60); ctx.lineTo(ex + 470, -10); ctx.lineTo(ex + 420, -10); ctx.fill();
-  ctx.fillStyle = '#2a1a1c'; ctx.fillRect(ex, -52, 430, 14);
-  wheel(ex + 70, 40); wheel(ex + 190, 52); wheel(ex + 310, 52); wheel(ex + 400, 30);
-  const a = wheelRot;
-  ctx.strokeStyle = '#e8e2d4'; ctx.lineWidth = 8; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(ex + 190 + Math.cos(a) * 26, -52 + Math.sin(a) * 26); ctx.lineTo(ex + 310 + Math.cos(a) * 26, -52 + Math.sin(a) * 26); ctx.stroke();
 }
 
 // ---------- the small fir: round and fluffy, made of overlapping puffs ----------

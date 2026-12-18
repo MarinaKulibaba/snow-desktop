@@ -63,6 +63,17 @@ export function App({ host, demo }: { host: Host; demo?: boolean }) {
   const [sel, setSel] = useState<string | null>(null);
   const [level, setLevel] = useState(2);
   const [sound, setSnd] = useState(false);
+  const [vol, setVolState] = useState(() => { try { return Number(localStorage.getItem('snow-desktop:vol') ?? 0.5); } catch { return 0.5; } });
+  const volRef = useRef(vol); volRef.current = vol;
+  const sndRef = useRef(sound); sndRef.current = sound;
+  const setVol = (v: number) => { v = Math.max(0, Math.min(1, v)); setVolState(v); try { localStorage.setItem('snow-desktop:vol', String(v)); } catch {} setSound(sndRef.current && v > 0, v); };
+  // Reduce Motion: no surprise visitors, the cat mostly naps
+  useEffect(() => {
+    const mq = matchMedia('(prefers-reduced-motion: reduce)');
+    const apply = () => { if (mq.matches) { events.auto = false; } events.calm = mq.matches; tick((n) => n + 1); };
+    apply(); mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, []);
   const [auto, setAuto] = useState(true);
   const [floor, setFloor] = useState(innerHeight);
   const [, tick] = useState(0);
@@ -102,11 +113,15 @@ export function App({ host, demo }: { host: Host; demo?: boolean }) {
       if (c === 'clear') { world.clearAll(); }
       if (c === 'snowmen-clear') game.removeAll();
       if (c === 'snow') { world.level = a as number; world.fillFlakes(false); setLevel(a as number); }
-      if (c === 'sound') { setSound(!!a, 0.5); setSnd(!!a); }
+      if (c === 'sound') { setSound(!!a, volRef.current); setSnd(!!a); }
       if (c === 'auto-tractor') { game.autoTractor = !!a; setAuto(!!a); }
       if (c === 'sling') { setMode('play'); setSling(true); setTool('sling'); }
       if (c === 'houses') { houses.enabled = !!a; }
-      if (c === 'train') events.startTrain();
+      if (c === 'car') events.startCar();
+      if (c === 'car-on') { events.carOn = !!a; tick((n) => n + 1); }
+      if (c === 'cat-on') { events.catOn = !!a; tick((n) => n + 1); }
+      if (c === 'yeti-on') { events.yetiOn = !!a; tick((n) => n + 1); }
+      if (c === 'volume') { setVol(Number(a)); }
       if (c === 'lumber') events.startLumber();
       if (c === 'auto-events') { events.auto = !!a; tick((n) => n + 1); }
       if (c === 'fights') { events.fights = !!a; tick((n) => n + 1); }
@@ -233,7 +248,12 @@ export function App({ host, demo }: { host: Host; demo?: boolean }) {
           sound={sound} level={level} autoTractor={auto} autoEvents={events.auto} fights={events.fights}
           onAutoEvents={(b) => { events.auto = b; tick((n) => n + 1); }}
           onFights={(b) => { events.fights = b; tick((n) => n + 1); }}
-          onTrain={() => events.startTrain()}
+          carOn={events.carOn} catOn={events.catOn} yetiOn={events.yetiOn} volume={vol}
+          onCarOn={(b) => { events.carOn = b; tick((n) => n + 1); }}
+          onCatOn={(b) => { events.catOn = b; tick((n) => n + 1); }}
+          onYetiOn={(b) => { events.yetiOn = b; tick((n) => n + 1); }}
+          onVolume={setVol}
+          onCar={() => events.startCar()}
           onLumber={() => events.startLumber()}
           onTree={() => {
             const t = game.tree;
@@ -251,7 +271,7 @@ export function App({ host, demo }: { host: Host; demo?: boolean }) {
             else { host.setMode('play'); setMode('play'); setSling(false); setTool('garland'); setSel(null); }
           }}
           onShake={() => world.shakeAll()}
-          onSound={() => { setSound(!sound, 0.5); setSnd(!sound); }}
+          onSound={() => { setSound(!sound, vol); setSnd(!sound); }}
           onLevel={(i) => { world.level = i; world.fillFlakes(false); setLevel(i); }}
           onAutoTractor={(b) => { game.autoTractor = b; setAuto(b); }}
           onReset={(w) => { if (w !== 'men') world.clearAll(); if (w !== 'snow') game.removeAll(); if (w === 'all') { garlands.clear(); houses.off.clear(); localStorage.removeItem('snow-desktop:houses-off'); } tick((n) => n + 1); }}

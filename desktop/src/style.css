@@ -130,3 +130,5 @@ canvas.world--play { pointer-events: auto; cursor: crosshair; }
 .done .sw i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 .done { max-width: calc(100vw - 24px); flex-wrap: wrap; justify-content: center; }
 .hint { left: 24px; bottom: auto; top: 44px; }
+
+.pop .vol { width: 100%; accent-color: #f2c46b; margin: 2px 0 8px; }
