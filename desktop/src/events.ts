@@ -27,8 +27,14 @@ export class Events {
   carOn = true; yetiOn = true;
   car: Car | null = null;
   cat: Cat | null = null;
-  gifts: { id: number; x: number; y: number; open: number; cat: boolean; color: string; life: number }[] = [];
+  gifts: { id: number; x: number; y: number; open: number; cat: boolean; color: string; life: number; surprise: boolean; openT: number }[] = [];
   baubles: { x: number; y: number; vx: number; vy: number; color: string; life: number }[] = [];
+  loot: { kind: 'hat' | 'scarf' | 'owl'; x: number; y: number; vx: number; vy: number; t: number }[] = [];
+  marks: { id: string; x: number; dy: number; a: number; t: number }[] = [];
+  private scattered: { id: string; balls: number[]; t: number }[] = [];
+  private get piles() { return this.g.snowPiles; }
+  private tree: { phase: 'fall' | 'elf' | 'lift' | 'carry' | 'ride'; t: number; x: number; y: number; vy: number; hx: number; elfX: number } | null = null;
+  private treeT = 90;
   private falling: Drop[] = [];
   private giftId = 0;
   lumber: Lumber | null = null;
@@ -77,6 +83,9 @@ export class Events {
       men: this.g.men.filter((m) => m.key).map((m) => ({ id: m.id, x: m.x, y: m.y, h: m.balls.reduce((a, r) => a + r * 1.8, 0), floor: m.key === 'floor' })),
       gifts: this.gifts,
       baubles: this.baubles,
+      piles: this.piles,
+      scratch: (id: string, x: number) => this.addMark(id, x),
+      loot: (x: number, kind: 'hat' | 'scarf') => this.loot.push({ kind, x, y: this.ground(x), vx: rnd(-40, 40), vy: -260, t: 0 }),
       freeX: (x) => !(dock && x > dock.x - 40 && x < dock.x + dock.w + 40) && x < W - 470 && !(this.lumber && Math.abs(x - this.lumber.treeX) < 90),
       sfx: (kind) => sfx(kind),
     };
@@ -118,7 +127,7 @@ export class Events {
       const gy = this.ground(d.x);
       if (d.y >= gy) {
         this.falling.splice(i, 1);
-        if (d.kind === 'gift') { this.gifts.push({ id: ++this.giftId, x: d.x, y: gy, open: 0, cat: false, color: d.color, life: 150 }); sfx('pop'); for (let n = 0; n < 10; n++) this.w.chunk(d.x, gy - 4, rnd(-90, 90), -rnd(40, 140), 1.6); }
+        if (d.kind === 'gift') { this.gifts.push({ id: ++this.giftId, x: d.x, y: gy, open: 0, cat: false, color: d.color, life: 150, surprise: Math.random() < 0.5, openT: 0 }); sfx('pop'); for (let n = 0; n < 10; n++) this.w.chunk(d.x, gy - 4, rnd(-90, 90), -rnd(40, 140), 1.6); }
         else this.baubles.push({ x: d.x, y: gy, vx: rnd(-50, 50), vy: -120, color: d.color, life: 30 });
       }
     }
@@ -130,6 +139,33 @@ export class Events {
       b.x += b.vx * dt; b.vx *= Math.pow(0.35, dt);
       if (b.life <= 0) this.baubles.splice(i, 1);
     }
+    // a few presents open on their own: an owl hops out and the ornaments come tumbling out
+    for (const g of this.gifts) {
+      if (!g.surprise || g.cat) continue;
+      g.openT += dt;
+      if (g.openT > 5) {
+        g.surprise = false; g.open = 1;
+        this.loot.push({ kind: 'owl', x: g.x, y: g.y, vx: 0, vy: -330, t: 0 });
+        for (let n = 0; n < 3; n++) this.baubles.push({ x: g.x, y: g.y, vx: (n - 1) * 90, vy: -240 - n * 40, color: ['#e04848', '#e8b84a', '#4a8ee0'][n], life: 30 });
+        sfx('pop');
+      }
+    }
+    for (let i = this.loot.length - 1; i >= 0; i--) {
+      const l = this.loot[i]; l.t += dt; l.vy += 900 * dt; l.y += l.vy * dt; l.x += l.vx * dt;
+      const gy = this.ground(l.x); if (l.y >= gy && l.vy > 0) { l.y = gy; l.vy = 0; l.vx *= 0.5; }
+      if (l.t > 40) this.loot.splice(i, 1);
+    }
+    for (const m of this.marks) m.t += dt;
+    if (this.marks.length > 120) this.marks.splice(0, this.marks.length - 120);
+    for (let i = this.scattered.length - 1; i >= 0; i--) {
+      const s = this.scattered[i]; s.t -= dt;
+      if (s.t <= 0) { const m = this.g.men.find((v) => v.id === s.id); if (m && m.balls.length === 1) m.balls = s.balls; this.scattered.splice(i, 1); }
+    }
+    for (const [id, t] of this.g.hop) { if (t <= dt) this.g.hop.delete(id); else this.g.hop.set(id, t - dt); }
+    for (let i = this.piles.length - 1; i >= 0; i--) { this.piles[i].t += dt; if (this.piles[i].t > 40) this.piles.splice(i, 1); }
+    if (this.auto && !this.tree) { this.treeT -= dt; if (this.treeT <= 0) { this.treeT = rnd(110, 200); this.startTree(); } }
+    this.stepTree(dt);
+    this.stepMail(dt);
     this.ensureCat();
     if (this.cat) this.cat.step(dt, this.catEnv());
 
@@ -184,6 +220,67 @@ export class Events {
     }
   }
 
+  /** a little fir with baubles drops from the sky; an elf carries it to a handcar, and off they roll */
+  private startTree() {
+    const W = this.w.W;
+    this.tree = { phase: 'fall', t: 0, x: W * rnd(0.22, 0.4), y: -this.w.H * 0.3, vy: 0, hx: W * rnd(0.62, 0.74), elfX: -40 };
+  }
+  private stepTree(dt: number) {
+    const T = this.tree; if (!T) return;
+    T.t += dt;
+    if (T.phase === 'fall') {
+      T.vy += 900 * dt; T.y += T.vy * dt;
+      const gy = this.ground(T.x);
+      if (T.y >= gy) {
+        T.y = gy; T.phase = 'elf'; T.t = 0;
+        for (let n = 0; n < 3; n++) this.baubles.push({ x: T.x + (n - 1) * 12, y: gy - 40, vx: (n - 1) * 40, vy: -140, color: ['#e04848', '#e8b84a', '#4a8ee0'][n], life: 30 });
+        sfx('pop');
+      }
+    } else if (T.phase === 'elf') {
+      T.elfX += 70 * dt;
+      if (T.elfX >= T.x - 22) { T.elfX = T.x - 22; T.phase = 'lift'; T.t = 0; }
+    } else if (T.phase === 'lift') {
+      if (T.t > 0.8) { T.phase = 'carry'; T.t = 0; }
+    } else if (T.phase === 'carry') {
+      // the tree goes onto the little trailer that is hitched behind the handcar
+      const d = (T.hx - 40) - T.x, s = 60 * dt;
+      if (Math.abs(d) <= s) { T.x = T.hx - 40; T.phase = 'ride'; T.t = 0; } else T.x += Math.sign(d) * s;
+      T.elfX = T.x - 14;
+    } else if (T.phase === 'ride') {
+      T.hx += 90 * dt; T.x = T.hx - 40; T.elfX = T.hx + 8;
+      if (T.hx > this.w.W + 200) this.tree = null;
+    }
+  }
+  private drawScene(ctx: CanvasRenderingContext2D, gs: number) {
+    const T = this.tree!, hy = this.ground(T.hx), gy = this.ground(T.x), h = 60 * gs;
+    if (T.phase === 'carry' || T.phase === 'ride') {
+      ctx.save(); ctx.translate(T.hx, hy); ctx.scale(gs, gs); drawTrailer(ctx); ctx.restore();
+      // the elves sit at the ends of the trailer, never under the tree
+      drawElf(ctx, T.hx + 34 * gs, hy - 7 * gs, gs, true);
+      if (T.phase === 'ride') {
+        drawElf(ctx, T.hx - 34 * gs, hy - 7 * gs, gs, false);
+        ctx.save(); ctx.translate(T.hx, hy - 7 * gs); xmasTree(ctx, h); ctx.restore();
+      }
+    }
+    if (T.phase === 'fall' || T.phase === 'elf') { ctx.save(); ctx.translate(T.x, T.phase === 'fall' ? T.y : gy); xmasTree(ctx, h); ctx.restore(); }
+    if (T.phase === 'elf') drawElf(ctx, T.elfX, this.ground(T.elfX), gs, false);
+    if (T.phase === 'lift' || T.phase === 'carry' && T.x !== T.hx) {
+      drawElf(ctx, T.elfX, this.ground(T.elfX), gs, false);
+      ctx.save(); ctx.translate(T.elfX + 6 * gs, this.ground(T.elfX) - 14 * gs); xmasTree(ctx, h); ctx.restore();
+    }
+  }
+
+  private addMark(id: string, x: number) { this.marks.push({ id, x: x + rnd(-8, 8), dy: rnd(26, 70), a: rnd(-0.6, -0.25), t: 0 }); }
+
+  /** a snowball hit: the snowman falls apart into chunks and gets rebuilt a few seconds later */
+  private scatter(m: Man) {
+    if (m.balls.length < 2) return;
+    m.balls.slice(1).forEach((r, i) => { for (let n = 0; n < 5; n++) this.w.chunk(m.x + rnd(-12, 12), m.y - (i + 1) * r * 1.6, rnd(-150, 150), -rnd(60, 200), r * 0.5); });
+    this.scattered.push({ id: m.id, balls: m.balls, t: 4 });
+    this.piles.push({ x: m.x, t: 0, used: false });
+    m.balls = m.balls.slice(0, 1);
+  }
+
   private stepFight(dt: number) {
     const men = this.g.men.filter((m) => m.key && m.balls.length >= 2 && !(this.g.drag?.id === m.id));
     if (this.fights && men.length >= 2) {
@@ -204,7 +301,7 @@ export class Events {
         const P = stack(tg.balls);
         for (const p of P) {
           if (Math.hypot(s.x - tg.x, s.y - (tg.y + p.y)) < p.r + 5) {
-            gone = true; this.g.wob.set(tg.id, 0.6); sfx('splat');
+            gone = true; this.g.wob.set(tg.id, 0.6); this.g.hop.set(s.from, 0.6); this.scatter(tg); sfx('splat');
             for (let n = 0; n < 10; n++) this.w.chunk(s.x, s.y, rnd(-120, 120), -rnd(40, 160), 1.4);
             break;
           }
@@ -228,6 +325,48 @@ export class Events {
 
   private scale() { return 1.6 * Math.max(0.75, Math.min(1.5, this.w.H / 900)); }
 
+  /** index of the present under the cursor, or -1; presents the cat is sitting in can't be picked */
+  giftAt(x: number, y: number) {
+    const k = this.scale();
+    return this.gifts.findIndex((g) => !g.cat && Math.abs(g.x - x) < 18 * k && y < g.y + 4 && y > g.y - 30 * k);
+  }
+  removeGift(i: number) {
+    const g = this.gifts[i]; if (!g) return;
+    this.gifts.splice(i, 1);
+    for (let n = 0; n < 8; n++) this.w.chunk(g.x, g.y - 8, rnd(-90, 90), -rnd(40, 140), 1.4);
+    sfx('off');
+  }
+
+  /** a letter is left where the window was; an owl comes, takes it and flies towards the castle on the hill */
+  private mail: { phase: 'owl' | 'grab' | 'fly'; t: number; lx: number; ly: number; ox: number; oy: number; ex: number; ey: number; dir: 1 | -1; depth: number } | null = null;
+  sendLetter(x: number, y: number) {
+    if (this.mail) return;
+    const W = this.w.W, H = this.w.H;
+    this.mail = { phase: 'owl', t: 0, lx: x, ly: y, ox: W + 80, oy: H * 0.12, ex: 0, ey: 0, dir: -1, depth: 0 };
+    sfx('pop');
+  }
+  private stepMail(dt: number) {
+    const M = this.mail; if (!M) return;
+    const W = this.w.W, H = this.w.H, k = this.scale();
+    const e01 = (u: number) => u * u * (3 - 2 * u);
+    M.t += dt;
+    if (M.phase === 'owl') {
+      const u = Math.min(1, M.t / 2.4), e = e01(u);
+      M.ox = (W + 80) + (M.lx - (W + 80)) * e;
+      M.oy = H * 0.12 + (M.ly - 30 * k - H * 0.12) * e;
+      if (u >= 1) { M.phase = 'grab'; M.t = 0; }
+    } else if (M.phase === 'grab') {
+      if (M.t > 0.6) { M.phase = 'fly'; M.t = 0; M.ex = M.ox; M.ey = M.oy; }
+    } else {
+      const tx = W * 0.42, ty = H * 0.16, u = Math.min(1, M.t / 5), e = e01(u);
+      M.ox = M.ex + (tx - M.ex) * e;
+      M.oy = M.ey + (ty - M.ey) * e - Math.sin(u * Math.PI) * 60 * k;
+      M.dir = tx < M.ex ? -1 : 1;
+      M.depth = e;
+      if (u >= 1) this.mail = null;
+    }
+  }
+
   // ---------- drawing ----------
   /** On the wallpaper layer: the flying car over the rooftops (windows are cut out of it afterwards). */
   drawBack(ctx: CanvasRenderingContext2D, now: number, _W: number, _H: number) {
@@ -250,6 +389,48 @@ export class Events {
       ctx.fillStyle = '#d8c48a'; ctx.fillRect(b.x - r * 0.3, b.y - r * 2.2, r * 0.6, r * 0.4);
     }
     ctx.globalAlpha = 1;
+    // scratches left on the glass, things pulled out of presents, the owl
+    const env0 = this.catEnv();
+    for (const m of this.marks) {
+      const wt = env0.winTop(m.id, m.x); if (wt === null) continue;
+      const fade = m.t > 900 ? Math.max(0, 1 - (m.t - 900) / 120) : 1;
+      if (fade <= 0) continue;
+      const y = wt + m.dy * 0.6, L2 = 9 * gs;
+      ctx.lineCap = 'round'; ctx.lineWidth = 0.9 * gs;
+      ctx.strokeStyle = `rgba(255,255,255,${0.8 * fade})`;
+      ctx.beginPath(); ctx.moveTo(m.x, y); ctx.lineTo(m.x + Math.cos(m.a) * L2, y + Math.sin(m.a) * L2); ctx.stroke();
+      ctx.strokeStyle = `rgba(120,140,170,${0.45 * fade})`;
+      ctx.beginPath(); ctx.moveTo(m.x + 2, y + 1); ctx.lineTo(m.x + 2 + Math.cos(m.a) * L2, y + 1 + Math.sin(m.a) * L2); ctx.stroke();
+    }
+    for (const l of this.loot) {
+      ctx.save(); ctx.translate(l.x, l.y); ctx.globalAlpha = Math.min(1, (40 - l.t) / 3); ctx.scale(gs, gs);
+      if (l.kind === 'hat') drawHat(ctx); else if (l.kind === 'scarf') drawScarf(ctx); else drawOwl(ctx);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    for (const p of this.piles) {
+      const py = this.ground(p.x), a = Math.min(1, (40 - p.t) / 4);
+      ctx.fillStyle = `rgba(246,250,255,${a})`; ctx.beginPath(); ctx.ellipse(p.x, py - 2 * gs, 20 * gs, 8 * gs, 0, 0, 6.283); ctx.fill();
+      ctx.beginPath(); ctx.arc(p.x - 6 * gs, py - 9 * gs, 7 * gs, 0, 6.283); ctx.arc(p.x + 5 * gs, py - 8 * gs, 6 * gs, 0, 6.283); ctx.fill();
+    }
+    if (this.tree) this.drawScene(ctx, gs);
+    if (this.mail) {
+      const M = this.mail, attached = M.phase !== 'owl';
+      if (!attached) drawLetter(ctx, M.lx, M.ly, gs);
+      // on the way to the castle the owl gets smaller and fades into the distance
+      const far = M.phase === 'fly' ? M.depth : 0, sc = gs * (1 - 0.65 * far), al = 1 - far;
+      ctx.save(); ctx.globalAlpha = al;
+      ctx.translate(M.ox, M.oy + Math.sin(now / 180) * 1.5 * sc);
+      ctx.scale(sc * 1.2 * M.dir, sc * 1.2); drawOwl(ctx, now / 1000);
+      ctx.restore();
+      if (attached) {
+        // the letter is held in the talons
+        ctx.save(); ctx.globalAlpha = al; ctx.strokeStyle = '#e8a03a'; ctx.lineWidth = 1.2 * sc;
+        ctx.beginPath(); ctx.moveTo(M.ox - 3 * sc, M.oy + 4 * sc); ctx.lineTo(M.ox - 3 * sc, M.oy + 7 * sc); ctx.moveTo(M.ox + 3 * sc, M.oy + 4 * sc); ctx.lineTo(M.ox + 3 * sc, M.oy + 7 * sc); ctx.stroke();
+        ctx.restore();
+        ctx.save(); ctx.globalAlpha = al; drawLetter(ctx, M.ox, M.oy + 12 * sc, sc * 1.3); ctx.restore();
+      }
+    }
     const catGift = this.gifts.find((g) => g.cat);
     for (const g of this.gifts) if (g !== catGift) { ctx.globalAlpha = Math.min(1, g.life / 2); drawGift(ctx, g.x, g.y, gs, g.color, g.open); }
     ctx.globalAlpha = 1;
@@ -284,6 +465,98 @@ export class Events {
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s.x, s.y, 6, 0, 6.283); ctx.fill();
     }
   }
+}
+
+// ---------- small things that come out of presents (our own simple shapes) ----------
+function drawHat(ctx: CanvasRenderingContext2D) {
+  ctx.fillStyle = '#2b2f7a'; ctx.beginPath(); ctx.moveTo(-10, -2); ctx.quadraticCurveTo(-4, -12, 3, -30); ctx.quadraticCurveTo(8, -12, 11, -2); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#3d43a3'; ctx.beginPath(); ctx.ellipse(0, -2, 13, 4, 0, 0, 6.283); ctx.fill();
+  ctx.fillStyle = '#ffd24a'; ctx.beginPath(); ctx.arc(0.5, -16, 2.2, 0, 6.283); ctx.fill();
+}
+function drawElf(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, seated: boolean) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  const dy = seated ? -6 : 0;
+  // green-and-red striped stockings, red shoes
+  ctx.fillStyle = '#2f8a4a'; ctx.fillRect(-3.2, -6 + dy, 2.6, 5); ctx.fillRect(0.6, -6 + dy, 2.6, 5);
+  ctx.fillStyle = '#f4efe6'; ctx.fillRect(-3.2, -4.6 + dy, 2.6, 0.8); ctx.fillRect(0.6, -4.6 + dy, 2.6, 0.8);
+  ctx.fillStyle = '#d94a4a'; ctx.fillRect(-3.6, -1 + dy, 3.2, 1.6); ctx.fillRect(0.4, -1 + dy, 3.2, 1.6);
+  // green tunic with a red collar and belt
+  ctx.fillStyle = '#2f8a4a'; ctx.fillRect(-3.8, -13 + dy, 7.6, 8);
+  ctx.fillStyle = '#d94a4a'; ctx.fillRect(-2.4, -13 + dy, 4.8, 1.4); ctx.fillRect(-3.8, -7 + dy, 7.6, 1.1);
+  // arms
+  ctx.fillStyle = '#2f8a4a'; ctx.fillRect(-5, -12 + dy, 1.8, 5); ctx.fillRect(3.2, -12 + dy, 1.8, 5);
+  // pointed ears and face
+  ctx.fillStyle = '#f2c9a0';
+  ctx.beginPath(); ctx.moveTo(-3, -16 + dy); ctx.lineTo(-6, -17.5 + dy); ctx.lineTo(-3, -14.5 + dy); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(3, -16 + dy); ctx.lineTo(6, -17.5 + dy); ctx.lineTo(3, -14.5 + dy); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, -16 + dy, 3.2, 0, 6.283); ctx.fill();
+  // pointed hat with a red band and a bell
+  ctx.fillStyle = '#2f8a4a'; ctx.beginPath(); ctx.moveTo(-3.8, -18.5 + dy); ctx.lineTo(3.8, -18.5 + dy); ctx.quadraticCurveTo(3, -23 + dy, 5.5, -26 + dy); ctx.quadraticCurveTo(0, -22 + dy, -3.8, -18.5 + dy); ctx.fill();
+  ctx.fillStyle = '#d94a4a'; ctx.fillRect(-4, -19.2 + dy, 8, 1.4);
+  ctx.beginPath(); ctx.arc(5.5, -26 + dy, 1.2, 0, 6.283); ctx.fill();
+  ctx.restore();
+}
+function drawTrailer(ctx: CanvasRenderingContext2D) {
+  // a little wooden flatbed trailer in the style of the toy train: brown base, yellow sides, white wheels
+  ctx.fillStyle = '#6b4226'; ctx.fillRect(-30, -7, 60, 4);
+  ctx.fillStyle = '#e9b33f'; ctx.fillRect(-28, -13, 56, 6);
+  ctx.fillStyle = '#c98f25'; ctx.fillRect(-28, -13, 56, 1.5);
+  ctx.fillStyle = '#f5f5f0'; for (const wx of [-22, 0, 22]) { ctx.beginPath(); ctx.arc(wx, -2.5, 4.5, 0, 6.283); ctx.fill(); }
+  ctx.fillStyle = '#4a2c18'; for (const wx of [-22, 0, 22]) { ctx.beginPath(); ctx.arc(wx, -2.5, 1.4, 0, 6.283); ctx.fill(); }
+  ctx.strokeStyle = '#6b4226'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(30, -5); ctx.lineTo(38, -5); ctx.stroke();
+}
+function drawScarf(ctx: CanvasRenderingContext2D) {
+  for (let i = 0; i < 4; i++) { ctx.fillStyle = i % 2 ? '#f4efe6' : '#2f8f8a'; ctx.fillRect(-11 + i * 5.5, -6, 5.5, 4); }
+  ctx.fillStyle = '#2f8f8a'; ctx.fillRect(-11, -2, 4, 9); ctx.fillRect(7, -2, 4, 9);
+}
+function drawOwl(ctx: CanvasRenderingContext2D, t = 0) {
+  // our own snowy owl: white feathers with grey flecks, round gold eyes, wings beating in time
+  const f = Math.sin(t * 14) * 0.75;
+  for (const side of [-1, 1]) {
+    ctx.save(); ctx.translate(side * 5, -14); ctx.rotate(side * (0.35 + f));
+    ctx.fillStyle = '#f5f6f2'; ctx.beginPath(); ctx.ellipse(side * 8, 0, 10, 3.6, 0, 0, 6.283); ctx.fill();
+    ctx.fillStyle = '#b4bcc6'; for (const q of [-2, 2, 6]) { ctx.beginPath(); ctx.ellipse(side * (8 + q), 1.2, 1.2, 0.7, 0, 0, 6.283); ctx.fill(); }
+    ctx.restore();
+  }
+  ctx.fillStyle = '#f5f6f2'; ctx.beginPath(); ctx.ellipse(0, -12, 8, 10, 0, 0, 6.283); ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(0, -16, 7, 6, 0, 0, 6.283); ctx.fill();
+  ctx.fillStyle = '#b4bcc6';
+  for (const [x, y] of [[-3, -10], [3, -10], [0, -7], [-2, -4], [2, -4]]) { ctx.beginPath(); ctx.ellipse(x, y, 1.1, 0.7, 0, 0, 6.283); ctx.fill(); }
+  for (const sx of [-3.5, 3.5]) {
+    ctx.fillStyle = '#f2c12e'; ctx.beginPath(); ctx.arc(sx, -16, 3.2, 0, 6.283); ctx.fill();
+    ctx.fillStyle = '#1d2433'; ctx.beginPath(); ctx.arc(sx, -16, 1.5, 0, 6.283); ctx.fill();
+  }
+  ctx.fillStyle = '#e8a03a'; ctx.beginPath(); ctx.moveTo(-1.2, -13); ctx.lineTo(1.2, -13); ctx.lineTo(0, -10.5); ctx.fill();
+}
+
+// ---------- the decorated Christmas tree for the trailer: our own drawing, in the spirit of the reference ----------
+function xmasTree(ctx: CanvasRenderingContext2D, h: number) {
+  // trunk
+  ctx.fillStyle = '#6b4226'; ctx.fillRect(-h * 0.035, -h * 0.1, h * 0.07, h * 0.1);
+  // three layered tiers with snow along the lower edges
+  const tiers: [number, number, number][] = [[-0.1, -0.46, 0.36], [-0.36, -0.72, 0.27], [-0.6, -0.92, 0.16]];
+  for (const [yb, yt, half] of tiers) {
+    ctx.fillStyle = '#2f7a4c';
+    ctx.beginPath(); ctx.moveTo(-half * h, yb * h); ctx.lineTo(0, yt * h); ctx.lineTo(half * h, yb * h); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f4f8fb';
+    ctx.beginPath(); ctx.moveTo(-half * h * 0.98, yb * h); ctx.lineTo(half * h * 0.98, yb * h); ctx.lineTo(half * h * 0.9, yb * h - h * 0.035); ctx.lineTo(half * h * 0.45, yb * h - h * 0.012); ctx.lineTo(0, yb * h - h * 0.04); ctx.lineTo(-half * h * 0.45, yb * h - h * 0.012); ctx.lineTo(-half * h * 0.9, yb * h - h * 0.035); ctx.closePath(); ctx.fill();
+  }
+  // red bow in the middle
+  const by = -0.36 * h;
+  ctx.fillStyle = '#c8363e';
+  ctx.beginPath(); ctx.moveTo(0, by); ctx.lineTo(-h * 0.1, by - h * 0.05); ctx.lineTo(-h * 0.1, by + h * 0.05); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0, by); ctx.lineTo(h * 0.1, by - h * 0.05); ctx.lineTo(h * 0.1, by + h * 0.05); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, by, h * 0.025, 0, 6.283); ctx.fill();
+  // baubles: red and gold
+  const balls: [number, number, string][] = [[-0.2, -0.22, '#c8363e'], [0.19, -0.24, '#e0b04a'], [-0.1, -0.52, '#e0b04a'], [0.16, -0.55, '#c8363e'], [-0.23, -0.72, '#c8363e'], [0.1, -0.78, '#e0b04a'], [0, -0.42, '#e0b04a']];
+  for (const [x, y, c] of balls) {
+    ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x * h, y * h, h * 0.035, 0, 6.283); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(x * h - h * 0.01, y * h - h * 0.012, h * 0.011, 0, 6.283); ctx.fill();
+  }
+  // gold star on top
+  ctx.fillStyle = '#f0c24a'; ctx.beginPath();
+  for (let q = 0; q < 10; q++) { const r = (q % 2 ? 0.028 : 0.07) * h, a = -Math.PI / 2 + q * Math.PI / 5; ctx.lineTo(Math.cos(a) * r, -0.97 * h + Math.sin(a) * r); }
+  ctx.closePath(); ctx.fill();
 }
 
 // ---------- the small fir: round and fluffy, made of overlapping puffs ----------
@@ -374,5 +647,15 @@ function yeti(ctx: CanvasRenderingContext2D, x: number, y: number, k: number, di
   }
   ctx.fillStyle = '#e9eef8'; ctx.beginPath(); ctx.ellipse(8, 0, 9, 5.5, 0, 0, 6.283); ctx.fill();
   ctx.restore();
+  ctx.restore();
+}
+
+// a small envelope with a red seal
+function drawLetter(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.fillStyle = '#fbf3dc'; ctx.fillRect(-8, -5, 16, 10);
+  ctx.strokeStyle = '#c8b48a'; ctx.lineWidth = 0.6; ctx.strokeRect(-8, -5, 16, 10);
+  ctx.beginPath(); ctx.moveTo(-8, -5); ctx.lineTo(0, 1); ctx.lineTo(8, -5); ctx.stroke();
+  ctx.fillStyle = '#c8363e'; ctx.beginPath(); ctx.arc(0, 1, 1.8, 0, 6.283); ctx.fill();
   ctx.restore();
 }

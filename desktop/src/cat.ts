@@ -16,14 +16,17 @@ export type CatEnv = {
   men: { id: string; x: number; y: number; h: number; floor: boolean }[];
   gifts: { id: number; x: number; y: number; open: number; cat: boolean }[];
   baubles: { x: number; y: number; vx: number; vy: number; color: string; life: number }[];
+  piles: { x: number; t: number; used: boolean }[]; // fresh snow piles left by snowmen
   freeX(x: number): boolean;                // not in front of the Dock or the control panel
   sfx(kind: 'pop' | 'on' | 'click'): void;
+  scratch(id: string, x: number): void;      // a scratch mark left on a window's glass
+  loot(x: number, kind: 'hat' | 'scarf'): void; // something pulled out of a present
 };
 
 type Pose = 'walk' | 'sit' | 'stand' | 'crouch' | 'sleep' | 'air' | 'box' | 'loaf';
 type Act =
   | { k: 'walk'; to: number; speed?: number }
-  | { k: 'pose'; pose: Pose; dur: number; look?: 'up' | 'around' | 'mouse' | 'down' | 'away' | 'fwd'; paw?: 'swat' | 'up' | 'tap' | 'hug' | 'scratch' | 'look'; tilt?: number; hearts?: boolean; wiggle?: boolean; zzz?: boolean }
+  | { k: 'pose'; pose: Pose; dur: number; look?: 'up' | 'around' | 'mouse' | 'down' | 'away' | 'fwd'; paw?: 'swat' | 'up' | 'tap' | 'hug' | 'scratch' | 'look'; tilt?: number; hearts?: boolean; wiggle?: boolean; zzz?: boolean; roll?: boolean }
   | { k: 'jump'; x: number; y: number; perch: string | null; dur?: number }
   | { k: 'turn'; dir: 1 | -1 }
   | { k: 'do'; f: () => void };
@@ -41,6 +44,9 @@ export class Cat {
   private zzz: { x: number; y: number; t: number }[] = [];
   enabled = true;
   calm = false;                     // Reduce Motion: mostly naps and sits
+  hidden = false;                   // inside a snow pile: nothing is drawn
+  wear = { hat: false, scarf: false }; // what the cat is wearing right now
+  private wearT = 0;
 
   constructor(env: CatEnv) {
     this.x = this.pickX(env) ?? env.W * 0.2;
@@ -70,6 +76,7 @@ export class Cat {
       if (env.tree && !env.baubles.some((b) => b.life > 30)) opts.push([1.2, () => this.swatBauble(env)]);
       const gift = env.gifts.find((g) => !g.cat);
       if (gift) opts.push([3, () => this.giftBox(env, gift)]);
+      const pile = env.piles.find((p) => !p.used); if (pile) opts.push([3, () => this.intoPile(env, pile)]);
       const man = env.men.find((m) => m.floor && env.freeX(m.x + 40) );
       if (man) opts.push([1.6, () => this.hug(env, man)]);
     }
@@ -108,7 +115,9 @@ export class Cat {
       { k: 'pose', pose: 'sit', dur: 0.6, look: 'down' },
       // lean over the edge into the window: paw scratches the glass, head tilts, a few taps
       { k: 'turn', dir: (-side) as 1 | -1 }, { k: 'walk', to: side === 1 ? w.x + w.w * 0.65 : w.x + w.w * 0.35, speed: 0.6 },
-      { k: 'pose', pose: 'stand', dur: 1.3, look: 'down', paw: 'scratch' },
+      { k: 'pose', pose: 'stand', dur: 0.45, look: 'down', paw: 'scratch' }, { k: 'do', f: () => env.scratch(w.id, this.x) },
+      { k: 'pose', pose: 'stand', dur: 0.45, look: 'down', paw: 'scratch' }, { k: 'do', f: () => env.scratch(w.id, this.x) },
+      { k: 'pose', pose: 'stand', dur: 0.45, look: 'down', paw: 'scratch' }, { k: 'do', f: () => env.scratch(w.id, this.x) },
       { k: 'pose', pose: 'stand', dur: 1.1, look: 'down', tilt: 0.35 },
       { k: 'pose', pose: 'stand', dur: 1.0, look: 'down', paw: 'tap' },
       { k: 'pose', pose: 'sit', dur: 2, look: 'around' },
@@ -136,7 +145,9 @@ export class Cat {
       { k: 'do', f: () => { const b = env.baubles[env.baubles.length - 1]; if (b) b.vx = side * 90; } },
       { k: 'walk', to: x + side * 120, speed: 1.6 }, { k: 'pose', pose: 'crouch', dur: 0.6, paw: 'swat' },
       { k: 'do', f: () => { const b = env.baubles[env.baubles.length - 1]; if (b) b.vx = side * 60; } },
-      { k: 'walk', to: x + side * 170, speed: 1.2 }, { k: 'pose', pose: 'sit', dur: 1.2, look: 'down' }, { k: 'do', f: () => this.wander(env) });
+      { k: 'walk', to: x + side * 170, speed: 1.2 }, { k: 'pose', pose: 'sit', dur: 1.0, look: 'down' },
+      { k: 'walk', to: x + side * 110, speed: 1.0 }, { k: 'pose', pose: 'loaf', dur: 3.4, look: 'up', roll: true, paw: 'up' },
+      { k: 'pose', pose: 'sit', dur: 1.2, look: 'fwd' }, { k: 'do', f: () => this.wander(env) });
   }
   private giftBox(env: CatEnv, g: CatEnv['gifts'][0]) {
     const side = this.x < g.x ? -1 : 1;
@@ -147,8 +158,19 @@ export class Cat {
       { k: 'do', f: () => env.sfx('pop') },
       { k: 'pose', pose: 'box', dur: rnd(9, 15), look: 'around' },
       { k: 'jump', x: g.x - side * 40, y: 0, perch: null, dur: 0.55 },
-      { k: 'do', f: () => { g.cat = false; } },
+      { k: 'do', f: () => { g.cat = false; this.wear = { hat: true, scarf: true }; this.wearT = 60; } },
       { k: 'pose', pose: 'sit', dur: 1.5, look: 'fwd' });
+  }
+  private intoPile(env: CatEnv, p: CatEnv['piles'][0]) {
+    p.used = true;
+    const side = this.x < p.x ? -1 : 1;
+    this.q.push({ k: 'walk', to: p.x + side * 46 }, { k: 'turn', dir: (-side) as 1 | -1 }, { k: 'pose', pose: 'crouch', dur: 0.5, look: 'fwd' },
+      { k: 'jump', x: p.x, y: 0, perch: null, dur: 0.5 },
+      { k: 'do', f: () => { this.hidden = true; env.sfx('pop'); } },
+      { k: 'pose', pose: 'sit', dur: rnd(3, 5), look: 'fwd' },
+      { k: 'do', f: () => { this.hidden = false; } },
+      { k: 'pose', pose: 'crouch', dur: 0.9, wiggle: true },
+      { k: 'pose', pose: 'sit', dur: 1.2, look: 'fwd' });
   }
   private hug(env: CatEnv, m: CatEnv['men'][0]) {
     const side = this.x < m.x ? -1 : 1;
@@ -170,6 +192,7 @@ export class Cat {
   // ---------- step ----------
   step(dt: number, env: CatEnv) {
     if (!this.enabled) return;
+    if (this.wearT > 0 && (this.wearT -= dt) <= 0) this.wear = { hat: false, scarf: false };
     const k = env.k;
     // the window it sits on was moved, minimised or closed → it drops down
     if (this.perch && this.cur?.k !== 'jump') {
@@ -215,7 +238,7 @@ export class Cat {
 
   // ---------- drawing ----------
   draw(ctx: CanvasRenderingContext2D, now: number, env: CatEnv, giftColor?: string) {
-    if (!this.enabled) return;
+    if (!this.enabled || this.hidden) return;
     const k = env.k, a = this.cur;
     const look = a && a.k === 'pose' ? a.look : undefined;
     const paw = a && a.k === 'pose' ? a.paw : undefined;
@@ -226,7 +249,10 @@ export class Cat {
     else if (look === 'mouse') { lookX = Math.sign((env.mouse.x - this.x) * this.dir) || 1; lookY = Math.max(-1, Math.min(1, (env.mouse.y - (this.y - 30 * k)) / 120)); }
     else if (look === 'away') { lookX = -0.6; }
     ctx.save(); ctx.translate(this.x, this.y); ctx.scale(this.dir * k * 1.2, k * 1.2);
+    // lying on its back, paws up, rocking a little while it plays with the bauble
+    if (a && a.k === 'pose' && a.roll) { ctx.translate(0, -6); ctx.rotate(Math.PI + Math.sin(now / 420) * 0.18); ctx.translate(0, 6); }
     drawCat(ctx, this.pose, now, this.t, lookX, lookY, paw, tilt, !!(a && a.k === 'pose' && a.wiggle), giftColor);
+    if (this.wear.hat || this.wear.scarf) drawWear(ctx, this.pose, this.wear);
     ctx.restore();
     ctx.fillStyle = '#ff6b8a';
     for (const h of this.hearts) { ctx.globalAlpha = Math.max(0, 1 - h.t / 1.6); heart(ctx, h.x, h.y, 5 * k / 1.6); }
@@ -344,5 +370,21 @@ function drawCat(ctx: CanvasRenderingContext2D, pose: Pose, now: number, t: numb
     head(0, -26 + Math.sin(now / 900) * 0.6);
     ctx.fillStyle = CREAM; ctx.beginPath(); ctx.ellipse(-5, -20.5, 2.6, 1.6, 0, 0, 6.283); ctx.ellipse(5, -20.5, 2.6, 1.6, 0, 0, 6.283); ctx.fill();
     if (giftColor) { /* the box itself is drawn in front by the scene */ }
+  }
+}
+
+// Santa hat and a knitted scarf, worn on the head and neck (our own simple shapes)
+function drawWear(ctx: CanvasRenderingContext2D, pose: Pose, wear: { hat: boolean; scarf: boolean }) {
+  const [hx, hy] = pose === 'loaf' ? [6, -13] : pose === 'stand' ? [4, -27] : pose === 'crouch' ? [15, -8]
+    : pose === 'air' ? [15, -17] : pose === 'box' ? [0, -26] : pose === 'sleep' ? [9, -7] : [5, -19];
+  if (wear.scarf) {
+    ctx.fillStyle = '#2f8f8a'; ctx.fillRect(hx - 6, hy + 4, 12, 3);
+    ctx.fillStyle = '#f4efe6'; ctx.fillRect(hx - 6, hy + 4, 3, 3); ctx.fillRect(hx + 0, hy + 4, 3, 3);
+    ctx.fillStyle = '#2f8f8a'; ctx.fillRect(hx + 3, hy + 7, 3, 5);
+  }
+  if (wear.hat) {
+    ctx.fillStyle = '#d4343a'; ctx.beginPath(); ctx.moveTo(hx - 5, hy - 5); ctx.quadraticCurveTo(hx - 2, hy - 13, hx + 4, hy - 17); ctx.quadraticCurveTo(hx + 6, hy - 9, hx + 5, hy - 5); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(hx, hy - 5, 6, 2.2, 0, 0, 6.283); ctx.fill();
+    ctx.beginPath(); ctx.arc(hx + 4, hy - 17, 1.8, 0, 6.283); ctx.fill();
   }
 }

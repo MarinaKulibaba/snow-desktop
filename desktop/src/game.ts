@@ -25,6 +25,7 @@ type Shot = { x: number; y: number; vx: number; vy: number; t: number; r: number
 export class Game {
   men: Man[] = [];
   tractor: Tractor | null = null;
+  snowPiles: { x: number; t: number; used: boolean }[] = []; // snow left behind by broken snowmen
   roll: { key: string; x: number; r: number; spin: number } | null = null;
   drag: { id: string; dx: number; dy: number; sx: number; sy: number; moved: boolean; tilt: number; lx: number } | null = null;
   sling = false;
@@ -37,6 +38,7 @@ export class Game {
   onChange: () => void = () => {};
 
   wob = new Map<string, number>(); // snowmen shaking after throwing or being hit
+  hop = new Map<string, number>(); // a snowman that has just hit someone jumps
   tree = new Tree();
   constructor(public w: World) {}
 
@@ -275,6 +277,8 @@ export class Game {
       if (front > s.x0 && front < s.x1) {
         const got = w.take(s, front, 7);
         t.load = Math.min(30, t.load + got * 0.35);
+        // the blade also scoops up the snow piles left by snowmen
+        if (s.kind === 'floor') this.snowPiles = this.snowPiles.filter((p) => { if (Math.abs(p.x - front) > 34) return true; t.load = Math.min(30, t.load + 3); return false; });
         if (got > 0.5 && Math.random() < 0.5) w.chunk(front + t.dir * 6, s.top - 6, t.dir * 120, -140, 0.2);
       }
       // push snowmen standing in the way
@@ -392,6 +396,8 @@ export class Game {
       if (!sp.ready) continue;
       ctx.save();
       ctx.translate(m.x, m.y);
+      const hp = this.hop.get(m.id);
+      if (hp) ctx.translate(0, -Math.sin((hp / 0.6) * Math.PI) * 22);
       const wb = this.wob.get(m.id);
       if (wb) ctx.rotate(Math.sin(wb * 40) * wb * 0.25);
       if (dragging) {

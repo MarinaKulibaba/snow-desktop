@@ -23,6 +23,7 @@ type Chunk = { x: number; y: number; vx: number; vy: number; r: number; amt: num
 const MAX: Record<Kind, number> = { win: 24, icon: 11, floor: 40 };
 
 export class World {
+  onGone?: (key: string, x: number, y: number) => void; // a window was closed or minimised
   W = 1; H = 1;
   surfs = new Map<string, Surf>();
   sorted: Surf[] = [];
@@ -76,6 +77,7 @@ export class World {
     for (const [k, s] of this.surfs) {
       if (seen.has(k)) continue;
       this.shake(s, 1, 0, 60);
+      if (k.startsWith('w:')) this.onGone?.(k, (s.x0 + s.x1) / 2, s.top);
       this.surfs.delete(k);
     }
     this.sorted = [...this.surfs.values()].sort((a, b) => a.top - b.top);

@@ -103,7 +103,7 @@ export class Car {
 
 // car in local units: ~90 long, wheels at y≈+14, facing right
 function drawCar(ctx: CanvasRenderingContext2D, now: number, door: number, peekT: number) {
-  const RED = '#d4434a', RED_D = '#9e2b33', CREAM = '#f6ead2', CHROME = '#dfe4ea';
+  const RED = '#7fc4ec', RED_D = '#4f94c4', CREAM = '#f6ead2', CHROME = '#dfe4ea';
   // soft glow under the car while it flies
   const g = ctx.createRadialGradient(0, 22, 2, 0, 22, 40);
   g.addColorStop(0, 'rgba(255,240,200,.35)'); g.addColorStop(1, 'rgba(255,240,200,0)');

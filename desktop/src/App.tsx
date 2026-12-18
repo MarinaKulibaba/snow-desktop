@@ -16,6 +16,7 @@ export const game = new Game(world);
 export const houses = new Houses();
 export const garlands = new Garlands();
 export const events = new Events(world, game);
+world.onGone = (_k, x, y) => events.sendLetter(x, y);
 
 // The little ⊗ that appears over a garland or an ornament under the cursor: click it to remove that one.
 type Badge = { kind: 'garland' | 'orn'; i: number; ax: number; ay: number; bx: number; by: number };
@@ -140,6 +141,7 @@ export function App({ host, demo }: { host: Host; demo?: boolean }) {
       m.x = e.clientX; m.y = e.clientY; m.t = now;
       game.move(e.clientX, e.clientY);
       garlands.drag(e.clientX, e.clientY);
+      if (overUI(e) === false && events.giftAt(e.clientX, e.clientY) >= 0) { document.body.style.cursor = 'pointer'; setI(true); return; }
       if (modeRef.current === 'play') return;
       const above = [...world.info.windows, ...world.info.icons, ...(world.info.dock ? [world.info.dock] : [])];
       badge = overUI(e) || game.drag || game.roll ? null : findBadge(e.clientX, e.clientY, above);
@@ -151,6 +153,8 @@ export function App({ host, demo }: { host: Host; demo?: boolean }) {
     };
     const onDown = (e: MouseEvent) => {
       if (overUI(e)) return;
+      const gi = events.giftAt(e.clientX, e.clientY);
+      if (gi >= 0) { events.removeGift(gi); return; }
       if (badge && onBadge(e.clientX, e.clientY)) {
         if (badge.kind === 'garland') garlands.remove(badge.i); else game.tree.removeOrn(badge.i);
         sfx('off'); badge = null; return;
